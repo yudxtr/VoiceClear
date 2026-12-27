@@ -3,7 +3,11 @@
 **Crafted by RED-JO**
 
 VoiceClear is a free Windows app that cleans up your microphone with AI noise removal, adds
-voice filters, and sends the result to a virtual mic for Discord, OBS, Zoom and games.
+voice filters, and sends the result to a virtual mic for Zoom, Teams, Discord, OBS, games
+or any other app.
+
+**[Visit the website](https://yudxtr.github.io/VoiceClear/)** to hear it before and after, or
+[download it](../../releases/latest).
 
 Everything runs on your PC. Your voice is never uploaded or saved to disk.
 
@@ -30,8 +34,9 @@ Everything runs on your PC. Your voice is never uploaded or saved to disk.
    It is not code-signed, so Windows may show a warning.
 3. Open VoiceClear. It picks your microphone and the cable by itself. Windows may call the
    cable **CABLE Input** or **Speakers (VB-Audio Virtual Cable)**.
-4. In Discord, open **Voice & Video** and set the input device to **CABLE Output**. Turn off
-   Discord's own noise suppression, so your voice is not processed twice.
+4. In Zoom, Teams, Discord or any other app, open the audio settings and pick **CABLE Output** as
+   the microphone. If the app has its own noise suppression, turn it off, so your voice is not
+   processed twice.
 
 Closing the window keeps your mic running in the system tray. To stop it, choose **Quit** from the
 tray icon's menu.
