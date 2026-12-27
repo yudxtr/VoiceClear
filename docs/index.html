@@ -116,9 +116,50 @@ details p { color: var(--soft); max-width: 44rem; padding: 0 0 20px 1.1rem; }
   .app img { aspect-ratio: 2160 / 1640; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+
+/* Motion. Nothing starts hidden unless the script is running (.motion), and none of it applies to people who ask for less motion. */
+main { overflow-x: clip; }
+@media screen and (prefers-reduced-motion: no-preference) {
+  :root { --out: cubic-bezier(.16, 1, .3, 1); interpolate-size: allow-keywords; }
+  .button, .controls button { transition: background .2s, border-color .2s, color .2s, scale .35s var(--out); }
+  .button:active, .controls button:active { scale: .96; transition-duration: .2s, .2s, .2s, .08s; }
+
+  @keyframes clear { from { color: var(--raw); } }
+  @keyframes rise { from { opacity: 0; translate: 0 16px; } }
+  .motion .noisy { animation: clear 1.5s ease-in; }
+  .motion .hero div > * { animation: rise .8s var(--out) backwards; }
+  .motion .hero .button { animation-delay: .1s; }
+  .motion .hero small { animation-delay: .2s; }
+
+  /* The app window tips upright as it scrolls into view. */
+  @keyframes upright { from { transform: perspective(1400px) rotateX(18deg) scale(.92); } }
+  @supports (animation-timeline: view()) {
+    .app { transform-origin: 50% 100%; animation: upright linear both; animation-timeline: view(); animation-range: entry 0% cover 42%; }
+  }
+
+  /* Screenshots play in like a recording, left to right. The script adds .in once they are on screen. */
+  .motion .panel img { transition: clip-path 1.1s var(--out), opacity .7s, translate 1.1s var(--out); clip-path: inset(0 0 0 0 round 10px); }
+  .motion .panel:not(.in) img { clip-path: inset(0 100% 0 0 round 10px); }
+  .motion .pairShots .panel:not(.in) img { clip-path: inset(0 0 0 0 round 10px); opacity: 0; translate: -56px 0; }
+  .motion .pairShots .panel:last-child:not(.in) img { translate: 56px 0; }
+
+  .motion .filters div { transition: opacity .6s, translate .8s var(--out); transition-delay: calc(var(--i) * 60ms); }
+  .motion .filters:not(.in) div { opacity: 0; translate: -20px 0; }
+
+  .motion .steps li { position: relative; border-bottom-color: transparent; }
+  .motion .steps li::after { content: ""; position: absolute; inset: auto 0 -1px; height: 1px; background: var(--line); transform-origin: 0 50%; transition: transform 1.2s var(--out); }
+  .motion .steps li:not(.in)::after { transform: scaleX(0); }
+  .motion .steps li::before { transition: scale .7s cubic-bezier(.3, 1.8, .5, 1) .15s; transform-origin: 0 50%; }
+  .motion .steps li:not(.in)::before { scale: 0; }
+
+  details::details-content { block-size: 0; overflow: clip; transition: block-size .4s var(--out), content-visibility .4s allow-discrete; }
+  details[open]::details-content { block-size: auto; }
+}
 </style>
 </head>
 <body>
+<script>document.documentElement.classList.add("motion");</script>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="noise" x="-5%" y="-10%" width="110%" height="120%"><feTurbulence id="grain" type="fractalNoise" baseFrequency=".012 .28" numOctaves="2"/><feDisplacementMap id="shift" in="SourceGraphic" scale="0" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
 <header class="wrap top">
   <a class="brand" href="#top">VoiceClear<small>Crafted by <b>RED-JO</b></small></a>
   <nav aria-label="Page">
@@ -130,7 +171,7 @@ details p { color: var(--soft); max-width: 44rem; padding: 0 0 20px 1.1rem; }
 
 <main id="top">
   <div class="wrap hero">
-    <h1>Everyone hears you. Nobody hears your fan.</h1>
+    <h1>Everyone hears you. <span class="noisy">Nobody hears your fan.</span></h1>
     <div>
       <p class="lede">VoiceClear cleans your mic with AI, shapes your voice, and sends it to Discord, OBS, Zoom and games as a virtual mic.</p>
       <a class="button" data-download href="https://github.com/yudxtr/VoiceClear/releases/latest">Download for Windows</a>
@@ -255,6 +296,13 @@ const buttons = [...document.querySelectorAll("[data-voice]")];
 const audio = {};
 let voice = "input", shown = "natural", playing = false, at = 0;
 
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const INTRO = 2;              // seconds: the noise appears, then a sweep turns it into the clean voice
+let intro = calm ? INTRO : 0, seen = calm;
+let raf = 0, last = 0;
+const green = [...PEAKS.natural]; // clean bars as drawn now; they glide to PEAKS[shown]
+let rawFocus = 1;             // 1 while the raw mic is the one being heard, 0 for a preset
+
 function player(name) {
   if (!audio[name]) {
     const a = audio[name] = new Audio(`media/${name}.m4a`);
@@ -280,11 +328,11 @@ async function start() {
 function update() {
   $("play").textContent = playing ? "Pause" : "Play";
   for (const b of buttons) b.setAttribute("aria-pressed", b.dataset.voice === voice);
-  draw();
+  wake();
 }
 $("play").onclick = () => {
   playing = !playing;
-  if (playing) { $("demoText").textContent = `Playing ${NAMES[voice]}. Switch any time to compare.`; start(); requestAnimationFrame(tick); Object.keys(NAMES).forEach(player); }
+  if (playing) { $("demoText").textContent = `Playing ${NAMES[voice]}. Switch any time to compare.`; start(); Object.keys(NAMES).forEach(player); }
   else { at = player(voice).currentTime; player(voice).pause(); }
   update();
 };
@@ -300,16 +348,36 @@ for (const b of buttons) b.onclick = () => {
 seek.oninput = () => {
   at = (seek.value / 1000) * length();
   if (player(voice).readyState >= 1) player(voice).currentTime = at;
-  draw();
+  wake();
 };
-function tick() {
-  if (!playing) return;
-  const a = player(voice);
-  if (!a.paused && !a.seeking) at = a.currentTime;
-  seek.value = Math.round((1000 * at) / length());
-  draw();
-  requestAnimationFrame(tick);
+
+// Runs only while something moves, then stops.
+function wake() {
+  if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); }
 }
+function frame(now) {
+  const dt = Math.min(.05, Math.max(0, now - last) / 1000), glide = calm ? 1 : 1 - Math.exp(-dt / .09);
+  last = now;
+  if (seen && intro < INTRO) intro += dt;
+  if (playing) {
+    const a = player(voice);
+    if (!a.paused && !a.seeking) at = a.currentTime;
+  }
+  if (playing || at === 0) seek.value = Math.round((1000 * at) / length());
+  let busy = playing || (seen && intro < INTRO);
+  const toward = (from, to, close) => {
+    if (Math.abs(to - from) < close) return to;
+    busy = true;
+    return from + (to - from) * glide;
+  };
+  PEAKS[shown].forEach((p, i) => { green[i] = toward(green[i], p, .3); });
+  rawFocus = toward(rawFocus, voice === "input" ? 1 : 0, .01);
+  draw();
+  raf = busy ? requestAnimationFrame(frame) : 0;
+}
+
+const part = (t) => Math.min(1, Math.max(0, t));
+const spring = (t) => 1 + 2.4 * (t - 1) ** 3 + 1.4 * (t - 1) ** 2; // overshoots a little, lands on 1
 
 function draw() {
   const dpr = window.devicePixelRatio || 1, w = canvas.clientWidth, h = canvas.clientHeight;
@@ -320,13 +388,21 @@ function draw() {
   const group = Math.max(1, Math.ceil(PEAKS.input.length / (inner / 5)));
   const count = Math.floor(PEAKS.input.length / group), step = inner / count, thick = Math.max(2, step * .62);
   const done = (at / length()) * count;
-  for (const [name, color, up] of [["input", "#f0705f", true], [shown, "#6fd6b2", false]]) {
-    const heard = (voice === "input") === up;
+  const sweep = part((intro - .7) / 1.1);
+  // Noise trembles: before the sweep has cleaned it, and while the raw mic is playing.
+  const shake = calm ? 0 : playing ? rawFocus : 1 - sweep;
+  for (const [peaks, color, up] of [[PEAKS.input, "#f0705f", true], [green, "#6fd6b2", false]]) {
+    const focus = up ? rawFocus : 1 - rawFocus;
     ctx.fillStyle = color;
     for (let i = 0; i < count; i++) {
-      const v = Math.max(...PEAKS[name].slice(i * group, (i + 1) * group)) / 60;
-      const tall = Math.max(1.5, Math.min(1, v) * room);
-      ctx.globalAlpha = (heard ? 1 : .5) * (at > 0 && i > done ? .45 : 1);
+      const v = Math.max(...peaks.slice(i * group, (i + 1) * group)) / 60, x = i / count;
+      let tall = Math.min(1, v) * room;
+      if (up) tall *= 1 + .22 * shake * Math.sin(i * 12.9 + last / 38) * Math.sin(i * 4.1 + last / 61);
+      if (playing && !calm) tall *= 1 + .3 * focus * Math.exp(-(((i - done) / 2.5) ** 2));
+      const grown = up ? part((intro - x * .5) / .5) : part((sweep * 1.15 - x) / .15);
+      if (!grown) continue;
+      tall = Math.max(1.5, Math.min(room + 8, tall * spring(grown)));
+      ctx.globalAlpha = (.5 + .5 * focus) * (at > 0 && i > done ? .45 : 1);
       ctx.beginPath();
       ctx.roundRect(pad + i * step + (step - thick) / 2, up ? mid - 3 - tall : mid + 3, thick, tall, Math.min(thick, tall) / 2);
       ctx.fill();
@@ -334,9 +410,42 @@ function draw() {
   }
   ctx.globalAlpha = 1;
   if (at > 0) { ctx.fillStyle = "#e8ebed"; ctx.fillRect(pad + (at / length()) * inner - 1, 40, 2, h - 80); }
+  if (sweep > 0 && sweep < 1) {
+    const x = pad + Math.min(1, sweep * 1.15) * inner, glow = ctx.createLinearGradient(x - 90, 0, x, 0);
+    glow.addColorStop(0, "#6fd6b200"); glow.addColorStop(1, "#6fd6b240");
+    ctx.globalAlpha = part((1 - sweep) * 6);
+    ctx.fillStyle = glow; ctx.fillRect(x - 90, 40, 90, h - 80);
+    ctx.fillStyle = "#6fd6b2"; ctx.fillRect(x - 1, 40, 2, h - 80);
+    ctx.globalAlpha = 1;
+  }
 }
 new ResizeObserver(draw).observe(canvas);
 update();
+
+if (!calm) {
+  // The second half of the headline starts out noisy and settles.
+  const noisy = document.querySelector(".noisy"), SETTLE = 1.5;
+  let t = 0, before = 0;
+  noisy.style.filter = "url(#noise)";
+  requestAnimationFrame(function settle(now) {
+    if (!before) setTimeout(() => { t = SETTLE; noisy.style.filter = ""; }, 3000); // never leave it unreadable on a slow PC
+    else t += Math.min(.05, (now - before) / 1000);
+    before = now;
+    if (t >= SETTLE) { noisy.style.filter = ""; return; }
+    $("shift").setAttribute("scale", (42 * (1 - t / SETTLE) ** 2).toFixed(1));
+    $("grain").setAttribute("seed", Math.floor(t * 14));
+    requestAnimationFrame(settle);
+  });
+}
+
+document.querySelectorAll(".filters div").forEach((row, i) => row.style.setProperty("--i", i));
+const watcher = new IntersectionObserver((entries) => {
+  for (const e of entries) if (e.isIntersecting) {
+    watcher.unobserve(e.target);
+    if (e.target === canvas) { seen = true; wake(); } else e.target.classList.add("in");
+  }
+}, { threshold: .25 });
+for (const el of [canvas, ...document.querySelectorAll(".panel, .filters, .steps li")]) watcher.observe(el);
 
 // Point the download buttons straight at the newest setup file. Without this they open the release page.
 fetch("https://api.github.com/repos/yudxtr/VoiceClear/releases/latest").then((r) => r.ok ? r.json() : null).then((r) => {
