@@ -11,7 +11,7 @@
 <meta property="og:image" content="https://yudxtr.github.io/VoiceClear/media/app.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#15181b">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2315181b'/%3E%3Cg stroke-width='3' stroke-linecap='round'%3E%3Cpath stroke='%23f0705f' d='M8 15v-3M14 15V7M20 15v-5M26 15v-2'/%3E%3Cpath stroke='%236fd6b2' d='M8 20v1M14 20v6M20 20v3M26 20v1'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 256 256'%3E%3Crect width='256' height='256' rx='58' fill='%231d2125'/%3E%3Cpath stroke='%236fd6b2' stroke-width='23' stroke-linecap='round' d='M52 103v51M90 67v123M128 44v168M167 83v91M205 110v36'/%3E%3C/svg%3E">
 <style>
 :root {
   --bg: #15181b; --card: #1d2125; --well: #101315; --line: #2e343a;
@@ -37,10 +37,14 @@ code { font: .92em Consolas, ui-monospace, monospace; overflow-wrap: anywhere; }
 :focus-visible { outline: 2px solid var(--clean); outline-offset: 3px; border-radius: 4px; }
 
 .top { display: flex; align-items: center; gap: 28px; padding-block: 22px; }
-.brand { margin-right: auto; color: var(--text); text-decoration: none; font: 700 1.2rem/1.15 var(--display); }
-.brand small { display: block; font: 400 .78rem/1.4 "Segoe UI", system-ui, sans-serif; color: var(--soft); }
-.brand b { color: var(--raw); }
-.top nav { display: flex; gap: 24px; }
+.brand { display: flex; align-items: center; gap: 12px; color: var(--text); text-decoration: none; font: 700 1.35rem/1 var(--display); letter-spacing: -.01em; }
+.brand svg { width: 46px; height: 46px; flex: none; }
+.brand rect { fill: var(--card); stroke: #3a4249; stroke-width: 5; }
+.brand path { stroke: var(--clean); stroke-width: 23; stroke-linecap: round; transform-box: fill-box; transform-origin: center; }
+.by { margin-left: -8px; padding-left: 20px; border-left: 1px solid #3a4249; text-decoration: none; color: var(--soft); font-size: .78rem; line-height: 1.25; }
+.by b { display: block; font: 900 1.4rem/1 "Segoe UI Black", "Segoe UI", system-ui, sans-serif; letter-spacing: .02em; color: var(--raw); }
+.by:hover b { color: #ff9284; }
+.top nav { display: flex; gap: 24px; margin-left: auto; }
 .top nav a { color: var(--soft); text-decoration: none; font-size: .95rem; }
 .top nav a:hover { color: var(--text); text-decoration: underline; }
 
@@ -100,6 +104,12 @@ details p { color: var(--soft); max-width: 44rem; padding: 0 0 20px 1.1rem; }
 
 .end { margin-top: clamp(64px, 10vw, 120px); border-top: 1px solid var(--line); background: var(--well); }
 .end .cta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 24px; padding-block: 52px 40px; }
+.maker { padding-block: 28px 64px; }
+.maker p { font: 700 clamp(1.1rem, 2.4vw, 1.7rem)/1 var(--display); color: var(--text); container-type: inline-size; }
+.maker strong { display: block; margin-top: 18px; font: 900 27cqw/.85 "Segoe UI Black", "Segoe UI", system-ui, sans-serif; color: var(--raw); }
+.maker canvas { display: none; width: 100%; margin-top: 10px; touch-action: pan-y; }
+.motion .maker canvas { display: block; }
+.motion .maker strong { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); font-size: 1rem; }
 .end .credits { padding-bottom: 44px; font-size: .88rem; color: var(--soft); display: grid; gap: 8px; }
 
 @media (max-width: 820px) {
@@ -110,7 +120,12 @@ details p { color: var(--soft); max-width: 44rem; padding: 0 0 20px 1.1rem; }
 }
 @media (max-width: 520px) {
   body { font-size: 16px; }
+  .top { gap: 18px; }
   .top nav a:not(:last-child) { display: none; }
+  .brand { font-size: 1.1rem; gap: 9px; }
+  .brand svg { width: 38px; height: 38px; }
+  .by { padding-left: 12px; font-size: .7rem; }
+  .by b { font-size: 1.1rem; }
   .filters div { grid-template-columns: 1fr; gap: 0; }
   .controls { padding: 14px; }
   .app { margin-inline: -10px; }
@@ -124,6 +139,11 @@ main { overflow-x: clip; }
   :root { --out: cubic-bezier(.16, 1, .3, 1); interpolate-size: allow-keywords; }
   .button, .controls button { transition: background .2s, border-color .2s, color .2s, scale .35s var(--out); }
   .button:active, .controls button:active { scale: .96; transition-duration: .2s, .2s, .2s, .08s; }
+
+  @keyframes speak { 0%, 100% { scale: 1; } 30% { scale: 1 .35; } 65% { scale: 1 1.15; } }
+  .brand path { animation: speak .7s ease-in-out calc(var(--n) * 90ms) 2; }
+  .brand:hover path { animation: speak .8s ease-in-out calc(var(--n) * 90ms) infinite; }
+  .by b { transition: color .2s; }
 
   @keyframes clear { from { color: var(--raw); } }
   @keyframes rise { from { opacity: 0; translate: 0 16px; } }
@@ -162,7 +182,8 @@ main { overflow-x: clip; }
 <script>document.documentElement.classList.add("motion");</script>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="noise" x="-5%" y="-10%" width="110%" height="120%"><feTurbulence id="grain" type="fractalNoise" baseFrequency=".012 .28" numOctaves="2"/><feDisplacementMap id="shift" in="SourceGraphic" scale="0" xChannelSelector="R" yChannelSelector="G"/></filter></svg>
 <header class="wrap top">
-  <a class="brand" href="#top">VoiceClear<small>Crafted by <b>RED-JO</b></small></a>
+  <a class="brand" href="#top"><svg viewBox="-3 -3 262 262" aria-hidden="true"><rect width="256" height="256" rx="58"/><path style="--n:0" d="M52 103v51"/><path style="--n:1" d="M90 67v123"/><path style="--n:2" d="M128 44v168"/><path style="--n:3" d="M167 83v91"/><path style="--n:4" d="M205 110v36"/></svg>VoiceClear</a>
+  <a class="by" href="#red-jo">Crafted by <b>RED-JO</b></a>
   <nav aria-label="Page">
     <a href="#features">Features</a>
     <a href="#setup">Setup</a>
@@ -275,6 +296,10 @@ main { overflow-x: clip; }
   <div class="wrap cta">
     <h2>Sound better on your next call</h2>
     <a class="button" data-download href="https://github.com/yudxtr/VoiceClear/releases/latest">Download for Windows</a>
+  </div>
+  <div class="wrap maker" id="red-jo">
+    <p>Crafted by <strong>RED-JO</strong></p>
+    <canvas id="sign" aria-hidden="true"></canvas>
   </div>
   <div class="wrap credits">
     <p>VoiceClear is crafted by RED-JO and released under the <a href="https://github.com/yudxtr/VoiceClear/blob/main/LICENSE">MIT License</a>. Noise removal is <a href="https://github.com/Rikorose/DeepFilterNet">DeepFilterNet3</a> by Hendrik Schröter. VB-CABLE is donationware by VB-Audio.</p>
@@ -448,6 +473,77 @@ const watcher = new IntersectionObserver((entries) => {
   }
 }, { threshold: .25 });
 for (const el of [canvas, ...document.querySelectorAll(".panel, .filters, .steps li")]) watcher.observe(el);
+
+// The signature: a voice wave whose bars form the name. Bars near the pointer speak up.
+const sign = $("sign"), pen = sign.getContext("2d");
+let columns = [], signW = 0, signH = 0, formed = calm ? 1 : 0, forming = false;
+let near = 0, hovering = false, pointer = 0, signRaf = 0, signLast = 0;
+
+function layoutSign() {
+  const w = sign.clientWidth, dpr = window.devicePixelRatio || 1;
+  if (!w || w === signW) return;
+  signW = w;
+  const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const face = (px) => `900 ${px}px "Segoe UI Black", "Segoe UI", system-ui, sans-serif`;
+  probe.font = face(100);
+  const m = probe.measureText("RED-JO"), size = (100 * w) / (m.actualBoundingBoxLeft + m.actualBoundingBoxRight);
+  const up = (m.actualBoundingBoxAscent * size) / 100, down = (m.actualBoundingBoxDescent * size) / 100;
+  const room = Math.round(up * .09);
+  signH = Math.ceil(up + down + room * 2);
+  sign.style.height = `${signH}px`;
+  sign.width = Math.round(w * dpr); sign.height = Math.round(signH * dpr);
+  probe.canvas.width = w; probe.canvas.height = signH;
+  probe.font = face(size);
+  probe.fillText("RED-JO", (m.actualBoundingBoxLeft * size) / 100, room + up);
+  const pixels = probe.getImageData(0, 0, w, signH).data;
+  const count = Math.round(w / Math.min(7.5, Math.max(4.2, w / 150)));
+  columns = Array.from({ length: count }, (_, c) => {
+    const x = Math.min(w - 1, Math.floor(((c + .5) * w) / count)), parts = [];
+    for (let y = 0, from = -1; y <= signH; y++) {
+      const ink = y < signH && pixels[(y * w + x) * 4 + 3] > 127;
+      if (ink && from < 0) from = y;
+      if (!ink && from >= 0) { if (y - from > 2) parts.push([from, y]); from = -1; }
+    }
+    return { parts, wave: signH * (.03 + .4 * Math.abs(Math.sin(c * .37) * Math.sin(c * .083 + .6)) * (.6 + .4 * Math.abs(Math.sin(c * 7.3)))) };
+  });
+  drawSign();
+}
+function drawSign() {
+  const dpr = window.devicePixelRatio || 1, step = signW / columns.length, thick = step * .66, mid = signH / 2;
+  pen.setTransform(dpr, 0, 0, dpr, 0, 0);
+  pen.clearRect(0, 0, signW, signH);
+  pen.fillStyle = "#f0705f";
+  pen.beginPath();
+  columns.forEach(({ parts, wave }, c) => {
+    const t = part(formed * 1.7 - (c / columns.length) * .7), ease = 1 - (1 - t) ** 4;
+    const half = wave * (forming ? 1 + .35 * (1 - t) * Math.sin(signLast / 50 + c * 2.3) : 1);
+    const loud = near * Math.exp(-((((c + .5) * step - pointer) / (signW * .055)) ** 2)) * signH * .08 * (.5 + .5 * Math.sin(signLast / 55 + c * 1.9));
+    const bar = (top, bottom) => { if (bottom - top > .8) pen.roundRect(c * step + (step - thick) / 2, top, thick, bottom - top, Math.min(thick, bottom - top) / 2); };
+    if (!parts.length) bar(mid - half * (1 - ease), mid + half * (1 - ease));
+    for (const [top, bottom] of parts) bar(mid - half + (top - mid + half) * ease - loud, mid + half + (bottom - mid - half) * ease + loud);
+  });
+  pen.fill();
+}
+function wakeSign() {
+  if (!signRaf) { signLast = performance.now(); signRaf = requestAnimationFrame(moveSign); }
+}
+function moveSign(now) {
+  const dt = Math.min(.05, Math.max(0, now - signLast) / 1000), goal = hovering ? 1 : 0;
+  signLast = now;
+  if (forming) { formed = Math.min(1, formed + dt / 1.8); if (formed === 1) forming = false; }
+  near = Math.abs(goal - near) < .01 ? goal : near + (goal - near) * (1 - Math.exp(-dt / .12));
+  drawSign();
+  signRaf = forming || near > 0 || hovering ? requestAnimationFrame(moveSign) : 0;
+}
+new ResizeObserver(layoutSign).observe(sign);
+layoutSign();
+if (!calm) {
+  sign.onpointermove = (e) => { pointer = e.offsetX; hovering = true; wakeSign(); };
+  sign.onpointerleave = sign.onpointercancel = () => { hovering = false; };
+  new IntersectionObserver((entries, self) => {
+    if (entries.some((e) => e.isIntersecting)) { self.disconnect(); forming = true; wakeSign(); }
+  }, { threshold: .6 }).observe(sign);
+}
 
 // Point the download buttons straight at the newest setup file. Without this they open the release page.
 fetch("https://api.github.com/repos/yudxtr/VoiceClear/releases/latest").then((r) => r.ok ? r.json() : null).then((r) => {
