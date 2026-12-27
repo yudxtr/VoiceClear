@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["engine", "src-tauri"]
+exclude = ["vendor"]
+
+[profile.release]
+opt-level = 3
+strip = true
+
+# Neural-network inference is far too slow for real time without optimisation,
+# so dependencies are optimised even in development builds.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.dev]
+opt-level = 1

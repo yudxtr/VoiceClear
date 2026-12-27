@@ -1,0 +1,7 @@
+/target
+/src-tauri/gen/schemas
+
+# Kept on this PC only
+/installers
+/vb-cable
+/.claude

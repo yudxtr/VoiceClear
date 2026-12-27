@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoiceClear</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><h1>VoiceClear</h1><p>Crafted by <b>RED-JO</b></p></div>
+  <p id="status" role="status"><i></i><span>Starting</span></p>
+  <div class="spacer"></div>
+  <button id="mute" aria-pressed="false">Mute</button>
+  <label class="switch"><input type="checkbox" data-path="enabled"><span></span><b class="sr">Turn VoiceClear on or off</b></label>
+</header>
+
+<main>
+  <div id="notice" class="notice" hidden>
+    <p></p>
+    <button id="noticeAction" hidden></button>
+  </div>
+
+  <section class="path" aria-label="Signal path">
+    <div class="node">
+      <label for="input">Your microphone</label>
+      <select id="input"></select>
+      <div class="meter" id="inMeter"><i></i></div>
+      <label class="range">Input level <output></output>
+        <input type="range" min="-20" max="20" step="0.5" data-path="inputGainDb" data-unit=" dB" data-signed></label>
+    </div>
+    <div class="arrow" aria-hidden="true"><span id="cut">0 dB</span><small>noise removed</small></div>
+    <div class="node">
+      <label for="output">Virtual mic output</label>
+      <select id="output"></select>
+      <div class="meter" id="outMeter"><i></i></div>
+      <label class="range">Output level <output></output>
+        <input type="range" min="-20" max="20" step="0.5" data-path="outputGainDb" data-unit=" dB" data-signed></label>
+    </div>
+    <div class="node">
+      <div class="row"><label for="monitor">Hear yourself</label>
+        <label class="switch"><input type="checkbox" data-path="monitor.enabled"><span></span><b class="sr">Hear yourself</b></label></div>
+      <select id="monitor"></select>
+      <p class="hint">Use headphones, or your speakers will feed back.</p>
+      <label class="range">Volume <output></output>
+        <input type="range" min="-40" max="6" step="1" data-path="monitor.volumeDb" data-unit=" dB" data-signed></label>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="studioTitle">
+    <div class="row"><h2 id="studioTitle">Tune and compare</h2>
+      <button id="tune" class="main">Tune to my voice</button></div>
+    <p class="hint" id="studioText"></p>
+    <div class="bar" id="studioBar" hidden><i></i></div>
+    <div class="chips">
+      <button id="record">Record a clip</button>
+      <button id="playFiltered" aria-pressed="false">Play with filters</button>
+      <button id="playOriginal" aria-pressed="false">Play original</button>
+    </div>
+    <ul id="notes" hidden></ul>
+  </section>
+
+  <section class="card" aria-labelledby="presetTitle">
+    <div class="row"><h2 id="presetTitle">Voice presets</h2>
+      <button id="deletePreset" class="quiet" hidden>Delete</button>
+      <button id="savePreset" class="quiet">Save as…</button></div>
+    <div id="presets"></div>
+  </section>
+
+  <div class="grid">
+    <section class="card board" id="board" aria-labelledby="boardTitle">
+      <div class="row"><h2 id="boardTitle">Soundboard</h2>
+        <button id="stopSounds" class="quiet" hidden>Stop all</button>
+        <button id="addSound">Add sounds…</button>
+        <input type="file" id="soundFiles" accept=".mp3,.wav,.ogg,.flac,.m4a,.aac" multiple hidden></div>
+      <p class="hint" id="boardText" role="status"></p>
+      <div id="sounds"></div>
+      <div class="boardFoot">
+        <label class="range">All sounds <output></output>
+          <input type="range" min="-30" max="6" step="1" data-path="soundsVolumeDb" data-unit=" dB" data-signed></label>
+        <label class="check"><input type="checkbox" data-path="hearSounds"> Play in my headphones too</label>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="keysTitle">
+      <h2 id="keysTitle">Hotkeys and startup</h2>
+      <div class="row"><span>Mute</span><span class="keySlot" id="muteKey"></span></div>
+      <div class="row"><span>Talk key</span><span class="keySlot" id="talkKey"></span></div>
+      <div class="row"><label for="ptt">Push to talk</label>
+        <label class="switch"><input type="checkbox" id="ptt"><span></span></label></div>
+      <p class="hint">Hotkeys also work inside games. The key still reaches the game, so F-keys, the number pad and mouse side buttons work best.</p>
+      <div class="row"><label for="startup">Start with Windows</label>
+        <label class="switch"><input type="checkbox" id="startup"><span></span></label></div>
+      <p class="hint" id="startupText">Opens in the tray, ready for calls.</p>
+    </section>
+    <section class="card pair">
+      <div data-module="noise.enabled">
+      <div class="row"><h2>AI noise removal</h2>
+        <label class="switch"><input type="checkbox" data-path="noise.enabled"><span></span><b class="sr">AI noise removal</b></label></div>
+      <p class="hint">Keyboard, fans, traffic and other background sound.</p>
+      <label class="range big">Strength <output></output>
+        <input type="range" min="0" max="100" step="1" data-path="noise.strength" data-unit="%"></label>
+      </div>
+      <div data-module="lowCut.enabled">
+        <div class="row"><h2>Low cut</h2>
+          <label class="switch"><input type="checkbox" data-path="lowCut.enabled"><span></span><b class="sr">Low cut</b></label></div>
+        <label class="range">Removes rumble below <output></output>
+          <input type="range" min="40" max="250" step="5" data-path="lowCut.freq" data-unit=" Hz"></label>
+      </div>
+    </section>
+
+
+    <section class="card eq" data-module="eq.enabled">
+      <div class="row"><h2>Equalizer</h2>
+        <button id="flat" class="quiet">Flatten</button>
+        <label class="switch"><input type="checkbox" data-path="eq.enabled"><span></span><b class="sr">Equalizer</b></label></div>
+      <canvas id="curve" aria-label="Equalizer curve. Use the fields below to edit with the keyboard."></canvas>
+      <div class="band">
+        <label>Band <select id="bandPick"></select></label>
+        <label>Frequency <input id="bandFreq" type="number" min="20" max="20000" step="1"> Hz</label>
+        <label>Gain <input id="bandGain" type="number" min="-18" max="18" step="0.5"> dB</label>
+        <label>Width (Q) <input id="bandQ" type="number" min="0.3" max="8" step="0.1"></label>
+      </div>
+    </section>
+
+    <section class="card" data-module="gate.enabled">
+      <div class="row"><h2>Noise gate</h2><span id="gateLamp" class="lamp">Closed</span>
+        <label class="switch"><input type="checkbox" data-path="gate.enabled"><span></span><b class="sr">Noise gate</b></label></div>
+      <p class="hint">Goes fully silent when you stop talking.</p>
+      <label class="range">Opens above <output></output>
+        <input type="range" min="-80" max="-10" step="1" data-path="gate.thresholdDb" data-unit=" dB"></label>
+      <label class="range">Fade out <output></output>
+        <input type="range" min="40" max="800" step="10" data-path="gate.releaseMs" data-unit=" ms"></label>
+    </section>
+
+    <section class="card" data-module="compressor.enabled">
+      <div class="row"><h2>Compressor</h2><span id="reduction" class="lamp">0 dB</span>
+        <label class="switch"><input type="checkbox" data-path="compressor.enabled"><span></span><b class="sr">Compressor</b></label></div>
+      <p class="hint">Evens out quiet and loud speech.</p>
+      <label class="range">Threshold <output></output>
+        <input type="range" min="-50" max="0" step="1" data-path="compressor.thresholdDb" data-unit=" dB"></label>
+      <label class="range">Ratio <output></output>
+        <input type="range" min="1" max="12" step="0.5" data-path="compressor.ratio" data-unit=":1"></label>
+      <label class="range">Boost <output></output>
+        <input type="range" min="0" max="18" step="0.5" data-path="compressor.makeupDb" data-unit=" dB" data-signed></label>
+    </section>
+
+    <section class="card pair">
+      <div data-module="depth.enabled">
+        <div class="row"><h2>Voice depth</h2>
+          <label class="switch"><input type="checkbox" data-path="depth.enabled"><span></span><b class="sr">Voice depth</b></label></div>
+        <label class="range">Deeper chest, same pitch <output></output>
+          <input type="range" min="0" max="100" step="1" data-path="depth.amount" data-unit="%"></label>
+      </div>
+      <div data-module="deEsser.enabled">
+        <div class="row"><h2>De-esser</h2>
+          <label class="switch"><input type="checkbox" data-path="deEsser.enabled"><span></span><b class="sr">De-esser</b></label></div>
+        <label class="range">Softens harsh “s” sounds <output></output>
+          <input type="range" min="0" max="100" step="1" data-path="deEsser.amount" data-unit="%"></label>
+      </div>
+    </section>
+
+    <section class="card wide">
+      <div class="row"><h2>Voice effect</h2></div>
+      <div id="effects" class="chips" role="radiogroup" aria-label="Voice effect"></div>
+      <label class="range" id="effectAmount">Amount <output></output>
+        <input type="range" min="0" max="100" step="1" data-path="effect.amount" data-unit="%"></label>
+    </section>
+
+  </div>
+</main>
+
+<footer><span id="health"></span></footer>
+
+<dialog id="nameDialog">
+  <form method="dialog">
+    <label>Preset name <input id="presetName" maxlength="40" autocomplete="off" required></label>
+    <div class="row"><button value="cancel" class="quiet" formnovalidate>Cancel</button><button value="save">Save preset</button></div>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

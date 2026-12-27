@@ -1,0 +1,100 @@
+# VoiceClear
+
+**Crafted by RED-JO**
+
+VoiceClear is a free Windows app that cleans up your microphone with AI noise removal, adds
+voice filters, and sends the result to a virtual mic for Discord, OBS, Zoom and games.
+
+Everything runs on your PC. Your voice is never uploaded or saved to disk.
+
+![VoiceClear with the Deep voice preset selected](docs/screenshot.png)
+
+## Features
+
+- **AI noise removal** for keyboards, fans, traffic and other background sound
+- **12 presets**, including Deep voice, Radio host, Podcast and Laptop mic fix
+- **Tune to my voice**: read aloud for 10 seconds and get presets made for your voice and mic
+- **Record and compare**: hear presets on a recording of yourself before others do
+- **Filters**: 7-band equalizer, voice depth, compressor, de-esser, noise gate and low cut
+- **Voice effects**: lower or higher pitch, robot, walkie-talkie and hall
+- **Soundboard** for MP3, WAV, OGG, FLAC and M4A files
+- **Hotkeys** for mute, push-to-talk and each sound, which also work inside games
+- **Light in the tray**: about 16 MB of RAM with the window closed
+
+## Install
+
+1. Install the free [VB-CABLE](https://vb-audio.com/Cable/) driver, which provides the virtual mic.
+   Unzip it, right-click `VBCABLE_Setup_x64.exe`, choose **Run as administrator**, click
+   **Install Driver**, then restart your PC.
+2. Download the VoiceClear setup file from [Releases](../../releases/latest) and run it.
+   It is not code-signed, so Windows may show a warning.
+3. Open VoiceClear. It picks your microphone and the cable by itself. Windows may call the
+   cable **CABLE Input** or **Speakers (VB-Audio Virtual Cable)**.
+4. In Discord, open **Voice & Video** and set the input device to **CABLE Output**. Turn off
+   Discord's own noise suppression, so your voice is not processed twice.
+
+Closing the window keeps your mic running in the system tray. To stop it, choose **Quit** from the
+tray icon's menu.
+
+## Good to know
+
+- If you cannot hear your PC after installing VB-CABLE, set Windows' sound output back to your
+  headphones or speakers.
+- Hotkeys do not work while a program running as administrator is in front, unless VoiceClear
+  also runs as administrator.
+- People in a call can hear you while you record or tune. While a clip plays back, your live mic
+  is paused.
+- Use headphones with **Hear yourself**, or your speakers will feed back.
+
+## How it works
+
+```
+microphone > level > low cut > AI noise removal > noise gate > voice depth > equalizer
+           > de-esser > compressor > voice effect > level > limiter > virtual mic
+```
+
+Sound passes through in 10 ms steps. On the test recording, noise removal improves the
+signal-to-distortion ratio (SI-SDR) from 6.6 dB to 20.0 dB.
+
+| Folder | Contents |
+|---|---|
+| `engine/` | Audio devices, filters, noise removal, tuning, sounds and hotkeys |
+| `src-tauri/` | The Tauri app: window, tray icon, settings and startup |
+| `ui/` | The interface, in plain HTML, CSS and JavaScript |
+| `vendor/DeepFilterNet/` | The noise removal library and its model |
+| `testdata/` | Recordings used by the tests |
+
+## Build it yourself
+
+You need [Rust](https://rustup.rs) and the Visual Studio C++ Build Tools. Node.js is not needed.
+
+```
+cargo install tauri-cli --version "^2" --locked
+cargo tauri build
+```
+
+Run the engine tests. Keep `--release`, because the AI model is very slow without it:
+
+```
+cargo test --release -p voiceclear-engine
+```
+
+To check that a change leaves the sound alone, compare the output of this command before and after:
+
+```
+cargo run --release -p voiceclear-engine --example fingerprint -- testdata/noisy_snr0.wav
+```
+
+## Credits
+
+- Noise removal: [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) by Hendrik Schröter
+  (MIT or Apache 2.0)
+- App framework: [Tauri](https://tauri.app) (MIT or Apache 2.0)
+- Sound file decoding: [Symphonia](https://github.com/pdeljanov/Symphonia) (MPL 2.0)
+- Virtual mic: [VB-CABLE](https://vb-audio.com/Cable/) by VB-Audio, donationware, not included here
+
+## License
+
+VoiceClear is released under the [MIT License](LICENSE). The code in `vendor/` and the recordings in
+`testdata/` keep their own licenses. One of those recordings is for non-commercial use only; see
+[testdata/README.md](testdata/README.md). The recordings are not part of the app.

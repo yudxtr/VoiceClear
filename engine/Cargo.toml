@@ -1,0 +1,23 @@
+[package]
+name = "voiceclear-engine"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Real-time microphone clean-up: AI noise removal, voice filters and device routing"
+
+[dependencies]
+anyhow = "1"
+cpal = "0.15.3"
+deep_filter = { path = "../vendor/DeepFilterNet/libDF", default-features = false, features = ["tract", "default-model"] }
+log = "0.4"
+ndarray = "0.15"
+realfft = "3.3"
+rtrb = "0.3"
+serde = { version = "1", features = ["derive"] }
+symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "wav", "pcm", "ogg", "vorbis", "flac", "isomp4", "aac"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }
+
+[dev-dependencies]
+hound = "3.5"

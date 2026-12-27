@@ -1,0 +1,245 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Settings {
+    pub enabled: bool,
+    pub muted: bool,
+    /// The mic stays silent unless the talk key is held.
+    pub push_to_talk: bool,
+    pub mute_key: Option<Key>,
+    pub talk_key: Option<Key>,
+    /// Play soundboard sounds in the user's headphones too.
+    pub hear_sounds: bool,
+    pub sounds_volume_db: f32,
+    pub sounds: Vec<Sound>,
+    pub input_device: Option<String>,
+    pub output_device: Option<String>,
+    pub input_gain_db: f32,
+    pub output_gain_db: f32,
+    pub monitor: Monitor,
+    pub noise: Noise,
+    pub low_cut: LowCut,
+    pub gate: Gate,
+    pub depth: Depth,
+    pub eq: Eq,
+    pub de_esser: DeEsser,
+    pub compressor: Compressor,
+    pub effect: Effect,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            muted: false,
+            push_to_talk: false,
+            mute_key: None,
+            talk_key: None,
+            hear_sounds: true,
+            sounds_volume_db: 0.0,
+            sounds: Vec::new(),
+            input_device: None,
+            output_device: None,
+            input_gain_db: 0.0,
+            output_gain_db: 0.0,
+            monitor: Monitor::default(),
+            noise: Noise::default(),
+            low_cut: LowCut::default(),
+            gate: Gate::default(),
+            depth: Depth::default(),
+            eq: Eq::default(),
+            de_esser: DeEsser::default(),
+            compressor: Compressor::default(),
+            effect: Effect::default(),
+        }
+    }
+}
+
+/// Lets the user hear their own processed voice.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Monitor {
+    pub enabled: bool,
+    pub device: Option<String>,
+    pub volume_db: f32,
+}
+impl Default for Monitor {
+    fn default() -> Self {
+        Self { enabled: false, device: None, volume_db: -6.0 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Noise {
+    pub enabled: bool,
+    /// 0..=100. 100 removes everything the model classifies as noise.
+    pub strength: f32,
+}
+impl Default for Noise {
+    fn default() -> Self {
+        Self { enabled: true, strength: 85.0 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LowCut {
+    pub enabled: bool,
+    pub freq: f32,
+}
+impl Default for LowCut {
+    fn default() -> Self {
+        Self { enabled: true, freq: 80.0 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Gate {
+    pub enabled: bool,
+    pub threshold_db: f32,
+    pub release_ms: f32,
+}
+impl Default for Gate {
+    fn default() -> Self {
+        Self { enabled: false, threshold_db: -48.0, release_ms: 180.0 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub enum BandKind {
+    LowShelf,
+    Peak,
+    HighShelf,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Band {
+    pub kind: BandKind,
+    pub freq: f32,
+    pub gain_db: f32,
+    pub q: f32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Eq {
+    pub enabled: bool,
+    pub bands: Vec<Band>,
+}
+impl Default for Eq {
+    fn default() -> Self {
+        let band = |kind, freq, q| Band { kind, freq, gain_db: 0.0, q };
+        Self {
+            enabled: true,
+            bands: vec![
+                band(BandKind::LowShelf, 100.0, 0.7),
+                band(BandKind::Peak, 220.0, 1.0),
+                band(BandKind::Peak, 450.0, 1.0),
+                band(BandKind::Peak, 1000.0, 1.0),
+                band(BandKind::Peak, 2500.0, 1.0),
+                band(BandKind::Peak, 5000.0, 1.0),
+                band(BandKind::HighShelf, 10000.0, 0.7),
+            ],
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DeEsser {
+    pub enabled: bool,
+    /// 0..=100
+    pub amount: f32,
+}
+impl Default for DeEsser {
+    fn default() -> Self {
+        Self { enabled: false, amount: 50.0 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Compressor {
+    pub enabled: bool,
+    pub threshold_db: f32,
+    pub ratio: f32,
+    pub attack_ms: f32,
+    pub release_ms: f32,
+    pub makeup_db: f32,
+}
+impl Default for Compressor {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            threshold_db: -24.0,
+            ratio: 3.0,
+            attack_ms: 8.0,
+            release_ms: 160.0,
+            makeup_db: 5.0,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum EffectKind {
+    None,
+    Deep,
+    High,
+    Robot,
+    Radio,
+    Hall,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Effect {
+    pub kind: EffectKind,
+    /// 0..=100
+    pub amount: f32,
+}
+impl Default for Effect {
+    fn default() -> Self {
+        Self { kind: EffectKind::None, amount: 50.0 }
+    }
+}
+
+/// Adds chest and body to the voice without changing its pitch.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Depth {
+    pub enabled: bool,
+    /// 0..=100
+    pub amount: f32,
+}
+impl Default for Depth {
+    fn default() -> Self {
+        Self { enabled: false, amount: 50.0 }
+    }
+}
+/// A key or mouse button, optionally with modifiers.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Key {
+    /// Windows virtual-key code.
+    pub code: u16,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub label: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Sound {
+    /// Also the file name inside the app's sounds folder.
+    pub id: String,
+    pub name: String,
+    pub volume_db: f32,
+    pub key: Option<Key>,
+}

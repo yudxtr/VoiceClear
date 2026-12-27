@@ -1,0 +1,437 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod startup;
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::Mutex;
+use std::time::{Duration, Instant, SystemTime};
+
+use tauri::ipc::{InvokeBody, Request};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State};
+use tauri::{WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
+use tauri_plugin_opener::OpenerExt;
+use voiceclear_engine::engine::{self, Devices, Engine, Snapshot};
+use voiceclear_engine::hotkeys::{self, Action, Hotkeys};
+use voiceclear_engine::presets::{self, Preset};
+use voiceclear_engine::settings::{Settings, Sound};
+use voiceclear_engine::sounds;
+use voiceclear_engine::tune::{self, Tuned};
+
+struct App {
+    engine: Engine,
+    file: PathBuf,
+    saved: Mutex<Settings>,
+    /// The user is choosing a hotkey, so hotkeys must not act.
+    choosing_key: AtomicBool,
+    /// Where the window was when it closed.
+    place: Mutex<Option<Place>>,
+    /// A window is being created, so a second quick click must not create another.
+    opening: AtomicBool,
+}
+
+struct Place {
+    at: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+    maximized: bool,
+}
+
+impl App {
+    fn sound_file(&self, id: &str) -> Result<PathBuf, String> {
+        // Ids are file names made by `add_sound`; never let one point anywhere else.
+        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') || id.starts_with('.') {
+            return Err("unknown sound".into());
+        }
+        Ok(self.file.with_file_name("sounds").join(id))
+    }
+
+    /// Writes the settings if they changed since the last write.
+    fn save(&self) {
+        let now = self.engine.settings();
+        let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
+        if *saved == now {
+            return;
+        }
+        match write_settings(&self.file, &now) {
+            Ok(()) => *saved = now,
+            Err(e) => log::warn!("could not save settings: {e:#}"),
+        }
+    }
+}
+
+fn write_settings(file: &Path, s: &Settings) -> anyhow::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    // Replace in one step, so a crash never leaves a half-written file.
+    let tmp = file.with_extension("tmp");
+    std::fs::write(&tmp, serde_json::to_vec_pretty(s)?)?;
+    std::fs::rename(&tmp, file)?;
+    Ok(())
+}
+
+fn read_settings(file: &Path) -> Settings {
+    let Ok(bytes) = std::fs::read(file) else { return Settings::default() };
+    serde_json::from_slice(&bytes).unwrap_or_else(|e| {
+        log::warn!("settings file is damaged, using defaults: {e}");
+        let _ = std::fs::rename(file, file.with_extension("damaged.json"));
+        Settings::default()
+    })
+}
+
+#[tauri::command]
+fn get_settings(app: State<App>) -> Settings {
+    app.engine.settings()
+}
+
+#[tauri::command]
+fn get_presets() -> Vec<Preset> {
+    presets::all()
+}
+
+#[tauri::command]
+fn set_settings(app: State<App>, mut settings: Settings) {
+    // Without a key there would be no way to talk.
+    settings.push_to_talk &= settings.talk_key.is_some();
+    app.engine.update(settings);
+}
+
+#[tauri::command]
+fn get_levels(app: State<App>) -> Snapshot {
+    app.engine.snapshot()
+}
+
+fn text(e: anyhow::Error) -> String {
+    format!("{e:#}")
+}
+
+#[tauri::command]
+fn start_recording(app: State<App>) -> Result<(), String> {
+    app.engine.start_recording().map_err(text)
+}
+
+#[tauri::command]
+fn stop_recording(app: State<App>) {
+    app.engine.stop_recording();
+}
+
+#[tauri::command]
+async fn start_preview(app: State<'_, App>, original: bool) -> Result<(), String> {
+    app.engine.start_preview(original).map_err(text)
+}
+
+#[tauri::command]
+fn stop_preview(app: State<App>) {
+    app.engine.stop_preview();
+}
+
+#[tauri::command]
+async fn tune_voice(app: State<'_, App>) -> Result<Tuned, String> {
+    app.engine.stop_recording();
+    let clip = app.engine.clip();
+    tauri::async_runtime::spawn_blocking(move || tune::tune(&clip))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(text)
+}
+
+/// Receives a sound file's bytes, with its name in a header.
+#[tauri::command]
+async fn add_sound(app: AppHandle, request: Request<'_>) -> Result<Sound, String> {
+    let InvokeBody::Raw(bytes) = request.body() else { return Err("no file received".into()) };
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+    let ext = header("extension").to_ascii_lowercase();
+    if !sounds::EXTENSIONS.contains(&ext.as_str()) {
+        return Err(format!("Use one of these file types: {}", sounds::EXTENSIONS.join(", ")));
+    }
+    let bytes = bytes.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<App>();
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+        let id = format!("{}.{ext}", now.as_micros());
+        let file = state.sound_file(&id)?;
+        let write = || -> anyhow::Result<()> {
+            std::fs::create_dir_all(file.parent().unwrap_or(&file))?;
+            std::fs::write(&file, bytes)?;
+            sounds::open(&file)?;
+            Ok(())
+        };
+        if let Err(e) = write() {
+            let _ = std::fs::remove_file(&file);
+            log::warn!("could not add a sound: {e:#}");
+            return Err("This file could not be read as sound".to_string());
+        }
+        Ok(Sound { id, ..Sound::default() })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Deletes the app's own copy; the file the user added it from is untouched.
+#[tauri::command]
+fn remove_sound(app: State<App>, id: &str) -> Result<(), String> {
+    let file = app.sound_file(id)?;
+    app.engine.remove_sound(id);
+    for f in [sounds::ready_file(&file), file] {
+        match std::fs::remove_file(f) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Plays or stops a sound. Reads it from disk, so call this off the main thread.
+fn play_or_stop(app: &AppHandle, id: &str) -> Result<(), String> {
+    let state = app.state::<App>();
+    let file = state.sound_file(id)?;
+    state.engine.toggle_sound(id, || sounds::open(&file)).map_err(text)
+}
+
+#[tauri::command]
+async fn toggle_sound(app: AppHandle, id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || play_or_stop(&app, &id)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn stop_sounds(app: State<App>) {
+    app.engine.stop_sounds();
+}
+
+#[tauri::command]
+fn choosing_key(app: State<App>, on: bool) {
+    app.choosing_key.store(on, Relaxed);
+}
+
+#[tauri::command]
+fn get_startup(app: AppHandle) -> bool {
+    startup::is_on(&app.package_info().name)
+}
+
+#[tauri::command]
+fn set_startup(app: AppHandle, on: bool) -> Result<(), String> {
+    startup::set(&app.package_info().name, on).map_err(text)
+}
+
+fn toggle_mute(app: &AppHandle) {
+    let state = app.state::<App>();
+    let mut s = state.engine.settings();
+    s.muted = !s.muted;
+    let muted = s.muted;
+    state.engine.update(s);
+    let _ = app.emit("muted", muted);
+}
+
+fn watch_hotkeys(app: &AppHandle) {
+    let state = app.state::<App>();
+    let mut keys = Hotkeys::default();
+    let mut version = 0;
+    loop {
+        std::thread::sleep(Duration::from_millis(10));
+        if state.choosing_key.load(Relaxed) {
+            keys.rearm();
+            continue;
+        }
+        let now = state.engine.version();
+        if now != version {
+            version = now;
+            keys.configure(&state.engine.settings());
+        }
+        for action in keys.poll(hotkeys::is_down, Instant::now()) {
+            match action {
+                Action::ToggleMute => toggle_mute(app),
+                Action::Talk(on) => state.engine.set_talking(on),
+                Action::Sound(id) => {
+                    let app = app.clone();
+                    std::thread::spawn(move || {
+                        if let Err(e) = play_or_stop(&app, &id) {
+                            log::warn!("could not play a sound: {e}");
+                        }
+                    });
+                }
+            }
+        }
+    }
+}
+
+#[tauri::command]
+async fn list_devices() -> Result<Devices, String> {
+    tauri::async_runtime::spawn_blocking(engine::list_devices)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+fn open_help(app: AppHandle, page: &str) -> Result<(), String> {
+    let url = match page {
+        "cable" => "https://vb-audio.com/Cable/",
+        "sound" => "ms-settings:sound",
+        _ => return Err("unknown page".into()),
+    };
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Shows the window, creating it if it is closed.
+fn show_window(app: &AppHandle) {
+    fn show(w: &WebviewWindow) {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+    if app.state::<App>().opening.swap(true, Relaxed) {
+        return;
+    }
+    let app = app.clone();
+    // Creating a window inside an event handler would lock up on Windows.
+    std::thread::spawn(move || {
+        if let Some(w) = app.get_webview_window("main") {
+            show(&w);
+        } else if let Some(config) = app.config().app.windows.first() {
+            match WebviewWindowBuilder::from_config(&app, config).and_then(|b| b.build()) {
+                Ok(w) => {
+                    restore_place(&app, &w);
+                    show(&w);
+                }
+                Err(e) => log::warn!("could not open the window: {e}"),
+            }
+        }
+        app.state::<App>().opening.store(false, Relaxed);
+    });
+}
+
+fn restore_place(app: &AppHandle, w: &WebviewWindow) {
+    let state = app.state::<App>();
+    let place = state.place.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(p) = &*place else { return };
+    // The screen it was on may have been unplugged.
+    let on_screen = w.available_monitors().unwrap_or_default().iter().any(|m| {
+        let (x, y) = (p.at.x + 60 - m.position().x, p.at.y + 10 - m.position().y);
+        x >= 0 && y >= 0 && x < m.size().width as i32 && y < m.size().height as i32
+    });
+    if p.maximized {
+        let _ = w.maximize();
+    } else if on_screen {
+        let _ = w.set_size(p.size);
+        let _ = w.set_position(p.at);
+    }
+}
+
+/// The window is closing. The microphone keeps working from the tray, and closing the window
+/// for real, instead of hiding it, frees the browser that draws it.
+fn window_closing(window: &Window) {
+    let state = window.state::<App>();
+    state.engine.forget_clip();
+    state.choosing_key.store(false, Relaxed);
+    if window.is_minimized().unwrap_or(false) {
+        return;
+    }
+    if let (Ok(at), Ok(size)) = (window.outer_position(), window.inner_size()) {
+        let maximized = window.is_maximized().unwrap_or(false);
+        *state.place.lock().unwrap_or_else(|e| e.into_inner()) = Some(Place { at, size, maximized });
+    }
+}
+
+fn build_tray(app: &tauri::App) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Open VoiceClear", true, None::<&str>)?;
+    let mute = MenuItem::with_id(app, "mute", "Mute / unmute", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let line = PredefinedMenuItem::separator(app)?;
+    let menu = Menu::with_items(app, &[&open, &mute, &line, &quit])?;
+    let mut tray = TrayIconBuilder::new()
+        .tooltip("VoiceClear, crafted by RED-JO")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id.as_ref() {
+            "open" => show_window(app),
+            "mute" => toggle_mute(app),
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = e
+            {
+                show_window(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn main() {
+    env_logger::Builder::new().filter_level(log::LevelFilter::Warn).init();
+
+    tauri::Builder::default()
+        // Two copies would both talk into the same virtual cable.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            let file = app.path().app_config_dir()?.join("settings.json");
+            let settings = read_settings(&file);
+            app.manage(App {
+                engine: Engine::start(settings.clone()),
+                file,
+                saved: Mutex::new(settings),
+                choosing_key: AtomicBool::new(false),
+                place: Mutex::new(None),
+                opening: AtomicBool::new(false),
+            });
+            build_tray(app)?;
+            // Started by Windows: stay in the tray.
+            if !std::env::args().any(|a| a == "--tray") {
+                show_window(app.handle());
+            }
+            let handle = app.handle().clone();
+            std::thread::spawn(move || watch_hotkeys(&handle));
+
+            // Dragging a slider changes settings many times a second, so save on a timer.
+            let handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(Duration::from_secs(1));
+                handle.state::<App>().save();
+            });
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { .. } = event {
+                window_closing(window);
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            get_presets,
+            set_settings,
+            get_levels,
+            list_devices,
+            open_help,
+            start_recording,
+            stop_recording,
+            start_preview,
+            stop_preview,
+            tune_voice,
+            add_sound,
+            remove_sound,
+            toggle_sound,
+            stop_sounds,
+            choosing_key,
+            get_startup,
+            set_startup
+        ])
+        .build(tauri::generate_context!())
+        .expect("could not start VoiceClear")
+        .run(|app, event| match event {
+            // Closing the last window is not quitting; only the tray menu quits.
+            RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            RunEvent::Exit => app.state::<App>().save(),
+            _ => {}
+        });
+}
