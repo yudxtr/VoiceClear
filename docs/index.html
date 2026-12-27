@@ -90,6 +90,8 @@ section { padding-block: clamp(56px, 9vw, 112px) 0; }
 .filters dd { color: var(--soft); }
 .pairShots { display: grid; grid-template-columns: minmax(0, 688fr) minmax(0, 337fr); gap: 16px; align-items: start; }
 
+.news { list-style: none; border-top: 1px solid var(--line); }
+.news li { padding-block: 16px; border-bottom: 1px solid var(--line); font-size: 1.08rem; overflow-wrap: anywhere; }
 .steps { list-style: none; counter-reset: s; border-top: 1px solid var(--line); }
 .steps li { counter-increment: s; display: grid; grid-template-columns: 3.2rem minmax(0, 14rem) minmax(0, 1fr); gap: 6px 20px; padding-block: 22px; border-bottom: 1px solid var(--line); }
 .steps li::before { content: counter(s); font: 700 1.5rem/1.1 var(--display); color: var(--clean); }
@@ -167,6 +169,9 @@ main { overflow-x: clip; }
   .motion .filters div { transition: opacity .6s, translate .8s var(--out); transition-delay: calc(var(--i) * 60ms); }
   .motion .filters:not(.in) div { opacity: 0; translate: -20px 0; }
 
+  .motion .news li { transition: opacity .6s, translate .8s var(--out); transition-delay: calc(var(--i, 0) * 70ms); }
+  .motion .news:not(.in) li { opacity: 0; translate: 24px 0; }
+
   .motion .steps li { position: relative; border-bottom-color: transparent; }
   .motion .steps li::after { content: ""; position: absolute; inset: auto 0 -1px; height: 1px; background: var(--line); transform-origin: 0 50%; transition: transform 1.2s var(--out); }
   .motion .steps li:not(.in)::after { transform: scaleX(0); }
@@ -186,6 +191,7 @@ main { overflow-x: clip; }
   <a class="by" href="#red-jo">Crafted by <b>RED-JO</b></a>
   <nav aria-label="Page">
     <a href="#features">Features</a>
+    <a href="#new">What's new</a>
     <a href="#setup">Setup</a>
     <a href="https://github.com/yudxtr/VoiceClear">GitHub</a>
   </nav>
@@ -271,6 +277,19 @@ main { overflow-x: clip; }
       <h2>Private, and light enough to forget</h2>
       <p>The AI runs on your own PC. Your voice is never uploaded or saved to disk. Close the window and VoiceClear keeps working from the tray, using about 16 MB of memory.</p>
     </div>
+  </section>
+
+  <!-- The script below replaces this with the newest GitHub release. What is written here only shows if GitHub cannot be reached. -->
+  <section class="wrap split" id="new">
+    <div class="intro">
+      <h2>What's new in <span id="newVersion">0.4.0</span></h2>
+      <p><span id="newDate"></span> <a id="newLink" href="https://github.com/yudxtr/VoiceClear/releases">See all versions</a></p>
+    </div>
+    <ul class="news" id="news">
+      <li>AI noise removal, 12 voice presets, and presets tuned to your own voice</li>
+      <li>Record and compare, soundboard, hotkeys and push-to-talk</li>
+      <li>About 16 MB of RAM in the tray</li>
+    </ul>
   </section>
 
   <section class="wrap" id="setup" style="padding-top: clamp(40px, 6vw, 72px)">
@@ -472,7 +491,7 @@ const watcher = new IntersectionObserver((entries) => {
     if (e.target === canvas) { seen = true; wake(); } else e.target.classList.add("in");
   }
 }, { threshold: .25 });
-for (const el of [canvas, ...document.querySelectorAll(".panel, .filters, .steps li")]) watcher.observe(el);
+for (const el of [canvas, ...document.querySelectorAll(".panel, .filters, .news, .steps li")]) watcher.observe(el);
 
 // The signature: a voice wave whose bars form the name. Bars near the pointer speak up.
 const sign = $("sign"), pen = sign.getContext("2d");
@@ -545,13 +564,33 @@ if (!calm) {
   }, { threshold: .6 }).observe(sign);
 }
 
-// Point the download buttons straight at the newest setup file. Without this they open the release page.
-fetch("https://api.github.com/repos/yudxtr/VoiceClear/releases/latest").then((r) => r.ok ? r.json() : null).then((r) => {
-  const file = r?.assets.find((a) => a.name.endsWith("-setup.exe"));
-  if (!file) return;
-  for (const a of document.querySelectorAll("[data-download]")) a.href = file.browser_download_url;
-  $("version").textContent = `Version ${r.tag_name.replace(/^v/, "")}, ${Math.round(file.size / 1e6)} MB.`;
-}).catch(() => {});
+// Everything about the newest version comes from its GitHub release, so publishing one updates this page.
+// The features are the bullet points ("- ...") in the release notes. Without this, the buttons open the release page.
+function features(notes) {
+  return (notes || "").split(/\r?\n/)
+    .map((line) => line.match(/^[-*+]\s+(.+)/)?.[1]).filter(Boolean)
+    .map((text) => text
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")          // links: keep the words
+      .replace(/ by @\S+ in https?:\S+$/, "")           // GitHub's automatic notes
+      .replace(/\*\*|__|`/g, "").trim())
+    .filter(Boolean).slice(0, 10);
+}
+function showRelease(r) {
+  const version = r.tag_name.replace(/^v/i, "");
+  const file = r.assets.find((a) => a.name.endsWith("-setup.exe")) ?? r.assets.find((a) => a.name.endsWith(".exe"));
+  if (file) for (const a of document.querySelectorAll("[data-download]")) a.href = file.browser_download_url;
+  $("version").textContent = file ? `Version ${version}, ${Math.round(file.size / 1e6)} MB.` : `Version ${version}.`;
+  $("newVersion").textContent = version;
+  $("newDate").textContent = `Released ${new Date(r.published_at).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.`;
+  const items = features(r.body);
+  $("news").replaceChildren(...(items.length ? items : ["Read the release notes on GitHub to see what changed."]).map((text, i) => {
+    const li = document.createElement("li");
+    li.textContent = text;
+    li.style.setProperty("--i", i);
+    return li;
+  }));
+}
+fetch("https://api.github.com/repos/yudxtr/VoiceClear/releases/latest").then((r) => r.ok ? r.json() : null).then((r) => r && showRelease(r)).catch(() => {});
 </script>
 </body>
 </html>
