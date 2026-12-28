@@ -143,6 +143,12 @@ impl Chain {
         self.effect.configure(&s.effect);
     }
 
+    /// Ends the echo of what was said before.
+    pub fn clear_effect(&mut self) {
+        self.effect = VoiceEffect::new();
+        self.effect.configure(&self.s.effect);
+    }
+
     /// Processes exactly [`HOP`] samples in place. `sounds` joins after the voice filters, and is
     /// heard even while the microphone is muted.
     pub fn process(&mut self, buf: &mut [f32], sounds: &[f32]) -> Result<FrameStats> {

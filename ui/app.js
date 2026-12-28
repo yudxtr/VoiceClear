@@ -100,6 +100,7 @@ function drawPresets() {
   }));
   $("deletePreset").hidden = !saved(settings.preset);
   $("sharePreset").disabled = !settings.preset;
+  drawAppVoices();
 }
 function setCurrent(name) { settings.preset = name; presetNote(""); drawPresets(); }
 function markCustom() { if (settings.preset) setCurrent(""); }
@@ -133,6 +134,7 @@ $("deletePreset").onclick = () => {
   const gone = settings.preset;
   settings.presets = settings.presets.filter((p) => p.name !== gone);
   settings.presetKeys = settings.presetKeys.filter((k) => k.preset !== gone);
+  settings.appVoices = settings.appVoices.filter((v) => v.preset !== gone);
   setCurrent(""); render(); push();
 };
 $("sharePreset").onclick = async () => {
@@ -156,6 +158,69 @@ async function importPresets(files) {
     } catch (e) { presetNote(`${file.name}: ${e}`, true); }
   }
 }
+
+// ---------------------------------------------------------------- a voice for each app
+
+let apps = [];
+/** The app whose voice is on right now, if the user has not picked another since. */
+const appNow = () => settings.beforeApp && settings.beforeApp.preset === settings.preset ? settings.appVoices.find((v) => v.app === settings.beforeApp.app) : null;
+function drawAppVoices() {
+  // Leave a list alone while the user has it open.
+  if ($("appVoices").contains(document.activeElement) && document.activeElement.matches("select")) return showAppNow();
+  $("appVoices").replaceChildren(...settings.appVoices.map((v) => {
+    const row = document.createElement("div");
+    row.className = "appVoice"; row.dataset.app = v.app;
+    const name = document.createElement("b");
+    name.textContent = v.name; name.title = v.app;
+    const lamp = document.createElement("span");
+    lamp.className = "badge good"; lamp.textContent = "On now";
+    const pick = document.createElement("select");
+    pick.setAttribute("aria-label", `Voice for ${v.name}`);
+    const groups = new Map();
+    for (const p of [...settings.presets.map((p) => ({ group: "Yours", name: p.name })), ...builtIn]) {
+      if (!groups.has(p.group)) { const g = document.createElement("optgroup"); g.label = p.group; groups.set(p.group, g); }
+      groups.get(p.group).append(new Option(p.name, p.name));
+    }
+    pick.append(...groups.values());
+    pick.value = v.preset;
+    // The settings may have been replaced since this row was made.
+    pick.onchange = () => { const now = settings.appVoices.find((o) => o.app === v.app); if (now) now.preset = pick.value; push(); };
+    const x = document.createElement("button");
+    x.className = "quiet x"; x.textContent = "×";
+    x.setAttribute("aria-label", `Remove ${v.name}`);
+    x.onclick = () => { settings.appVoices = settings.appVoices.filter((o) => o.app !== v.app); drawAppVoices(); push(); };
+    row.append(name, lamp, pick, x);
+    return row;
+  }));
+  showAppNow();
+  drawApps();
+}
+function showAppNow() {
+  const now = appNow();
+  for (const row of $("appVoices").children) row.querySelector(".badge").hidden = row.dataset.app !== now?.app;
+  setText($("appVoiceText"), settings.appVoices.length
+    ? "The voice changes when the app starts using a microphone, and goes back to yours when it stops."
+    : "For example, Radio host in OBS and Podcast in Zoom. The voice changes when the app starts using a microphone, and goes back to yours when it stops.");
+}
+function drawApps() {
+  if (document.activeElement === $("addApp")) return;
+  const free = apps.filter((a) => !settings.appVoices.some((v) => v.app === a.app));
+  const none = new Option("Not listed? Open the app first", "-");
+  none.disabled = true;
+  $("addApp").replaceChildren(new Option("Add an app…", ""), ...free.map((a) => new Option(a.name, a.app)), none);
+}
+async function refreshApps() {
+  try { apps = await invoke("list_apps"); } catch (e) { return console.error(e); }
+  drawApps();
+}
+$("addApp").onpointerenter = refreshApps;
+$("addApp").onchange = () => {
+  const a = apps.find((a) => a.app === $("addApp").value);
+  $("addApp").blur();
+  if (a) { settings.appVoices.push({ ...a, preset: settings.preset || "Natural" }); push(); }
+  drawAppVoices();
+  if (a) $("appVoices").lastElementChild.querySelector("select").focus();
+};
 
 // ---------------------------------------------------------------- controls
 
@@ -214,7 +279,9 @@ function render() {
   $("echoDevice").disabled = !settings.echo.enabled;
   const chosen = saved(settings.preset) ?? builtIn.find((p) => p.name === settings.preset);
   setText($("voiceName"), chosen?.name ?? "Your own mix");
-  setText($("voiceAbout"), chosen ? chosen.about : "Filters you set yourself");
+  const app = appNow();
+  setText($("voiceAbout"), app ? `On while ${app.name} uses a microphone` : chosen ? chosen.about : "Filters you set yourself");
+  showAppNow();
   renderRun();
   renderKeys();
   renderBand();
@@ -544,15 +611,16 @@ new ResizeObserver(drawCurve).observe(canvas);
 
 // ---------------------------------------------------------------- tune and compare
 
-const TUNE_SECONDS = 10;
+const TUNE_SECONDS = 10, CLIP_SECONDS = 120;
+const minutes = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const READ = "Read this aloud in your normal voice, or say anything in your own language: “Yesterday I packed a big box of old photos, some good shoes and a few sharp pencils. My friends were waiting outside, so we took the bus to the beach and talked all the way there.”";
-let studio = "idle"; // idle, recording, tuning (recording for it), measuring
+let studio = "idle"; // idle, recording, tuning (recording for it), measuring, saving
 let original = false;
-let studioError = "";
+let studioError = "", savedAs = "";
 let clipFrom = 0; // when recording was asked for, until it has been seen running
 
 async function startClip(mode) {
-  studioError = "";
+  studioError = savedAs = "";
   $("notes").hidden = true;
   try { await invoke("start_recording"); clipFrom = Date.now(); studio = mode; levels = await invoke("get_levels"); }
   catch (e) { studioError = String(e); }
@@ -586,8 +654,17 @@ async function measure() {
   renderStudio();
 }
 
+$("saveClip").onclick = async () => {
+  studioError = savedAs = "";
+  studio = "saving";
+  renderStudio();
+  try { savedAs = await invoke("save_clip") ?? ""; } catch (e) { studioError = String(e); }
+  studio = "idle";
+  renderStudio();
+};
+
 async function play(asOriginal) {
-  studioError = "";
+  studioError = savedAs = "";
   try {
     if (levels?.preview != null && original === asOriginal) await invoke("stop_preview");
     else { await invoke("start_preview", { original: asOriginal }); original = asOriginal; }
@@ -616,25 +693,28 @@ function renderStudio() {
   let text = "Records you for 10 seconds, then builds presets that fit your voice and your mic. People in a call can hear you while you record.";
   if (!running) text = "Press Run to record your voice.";
   else if (studio === "tuning") text = READ;
-  else if (studio === "recording") text = `Recording, ${clip.toFixed(0)} of 30 seconds. Speak as you would in a call.`;
+  else if (studio === "recording") text = `Recording, ${minutes(clip)} of ${minutes(CLIP_SECONDS)}. Speak as you would in a call.`;
+  else if (studio === "saving") text = "Choose where to save it. Then wait a moment: a long clip can take half a minute.";
   else if (studio === "measuring") text = "Measuring your voice. This takes a few seconds.";
   else if (playing) text = "Playing your clip in your headphones. Try other presets and filters while it repeats. Your live mic is paused until you stop.";
-  else if (clip >= 0.5) text = "Your clip is ready. Play it, then switch presets to compare them on your own voice.";
+  else if (savedAs) text = `Saved as ${savedAs}.`;
+  else if (clip >= 0.5) text = "Your clip is ready. Play it and switch presets to compare them, or save it as a sound file with the filters you have on.";
   setText($("studioText"), studioError ? studioError.replace(/[^.]$/, "$&.") : text);
   $("studioText").classList.toggle("bad", !!studioError);
 
   const busy = studio !== "idle";
   $("tune").disabled = !running || busy;
-  $("record").disabled = !running || studio === "tuning" || studio === "measuring";
+  $("saveClip").disabled = busy || clip < 0.5;
+  $("record").disabled = !running || (busy && studio !== "recording");
   setText($("record"), studio === "recording" ? "Stop recording" : clip >= 0.5 ? "Record again" : "Record a clip");
   $("record").classList.toggle("on", studio === "recording");
   for (const [id, mode] of [["playFiltered", false], ["playOriginal", true]]) {
     $(id).disabled = !running || busy || clip < 0.5;
     $(id).setAttribute("aria-pressed", playing && original === mode);
   }
-  const share = studio === "tuning" ? clip / TUNE_SECONDS : studio === "recording" ? clip / 30 : playing ? levels.preview / clip : 0;
+  const share = studio === "tuning" ? clip / TUNE_SECONDS : studio === "recording" ? clip / CLIP_SECONDS : playing ? levels.preview / clip : 0;
   $("studioBar").hidden = !share;
-  $("studioBar").classList.toggle("rec", busy);
+  $("studioBar").classList.toggle("rec", studio === "recording" || studio === "tuning");
   $("studioBar").firstElementChild.style.transform = `scaleX(${clamp(share, 0, 1)})`;
 }
 
@@ -1019,6 +1099,7 @@ function openPage(to) {
   lit.getAnimations().forEach((a) => a.cancel());
   const [x1, w1] = spot(tab);
   lit.style.clipPath = cutTo(x1, w1);
+  if (page.id === "pageVoices" && settings) refreshApps();
   if (page.id === "pageSettings") { replaySign(); if (cable) refreshCable(); }
   if (settings) renderNotice();
   if (from < 0 || calm) return;
@@ -1084,7 +1165,20 @@ if (!calm) $("dock").animate([{ translate: "-50% 90px", opacity: 0 }, { translat
   { duration: 700, delay: 150, easing: "cubic-bezier(.2,.8,.3,1)", fill: "backwards" });
 
 (async () => {
-  [settings, builtIn] = await Promise.all([invoke("get_settings"), invoke("get_presets")]);
+  builtIn = await invoke("get_presets");
+  // Listen first, so no change is missed while the window opens.
+  let missed;
+  await listen("muted", (e) => { missed = true; if (settings) { settings.muted = e.payload; render(); } });
+  // A preset key was pressed, an app started or stopped listening, or something was chosen in the tray menu.
+  await listen("settings", (e) => {
+    missed = true;
+    if (!settings) return;
+    if (choosing) finishKey(null);
+    settings = e.payload; drawPresets(); render(); drawSounds(); refreshDevices();
+  });
+  let first;
+  do { missed = false; first = await invoke("get_settings"); } while (missed);
+  settings = first;
   await moveOldPresets();
   if (settings.preset && !isBuiltIn(settings.preset) && !saved(settings.preset)) settings.preset = "";
   drawPresets();
@@ -1093,9 +1187,7 @@ if (!calm) $("dock").animate([{ translate: "-50% 90px", opacity: 0 }, { translat
   renderStudio();
   await showStartup();
   await refreshDevices();
-  await listen("muted", (e) => { settings.muted = e.payload; render(); });
-  // A preset key was pressed, or something was chosen in the tray menu.
-  await listen("settings", (e) => { if (choosing) finishKey(null); settings = e.payload; drawPresets(); render(); drawSounds(); refreshDevices(); });
+
   // Asking for it, instead of using the message, makes sure a restart is only acted on once.
   await listen("cable", (e) => e.payload.afterRestart ? refreshCable() : showCable(e.payload));
   await listen("update", (e) => renderUpdate(e.payload));

@@ -9,7 +9,8 @@ or any other app.
 **[Visit the website](https://yudxtr.github.io/VoiceClear/)** to hear it before and after, or
 [download it](../../releases/latest).
 
-Everything runs on your PC. Your voice is never uploaded or saved to disk.
+Everything runs on your PC. Your voice is never uploaded, and only saved to disk when you save a
+recording yourself.
 
 ![The Home page of VoiceClear, with the Deep voice preset in use](docs/screenshot.png)
 
@@ -22,6 +23,9 @@ Everything runs on your PC. Your voice is never uploaded or saved to disk.
   own and share them as files
 - **Tune to my voice**: read aloud for 10 seconds and get presets made for your voice and mic
 - **Record and compare**: hear presets on a recording of yourself before others do
+- **Save recordings** of up to two minutes, with your filters, as WAV files
+- **A voice for each app**: for example Radio host in OBS and Podcast in Zoom. The voice changes
+  when the app starts using a microphone, and goes back when it stops
 - **Filters**: 7-band equalizer, voice depth, compressor, de-esser, noise gate and low cut
 - **Voice effects**: lower or higher pitch, robot, walkie-talkie, hall, alien, child, monster,
   telephone and stadium
@@ -63,6 +67,10 @@ tray icon's menu.
   this off in Settings. Your voice and settings are never sent.
 - The mute sign cannot appear over games in exclusive full screen. Borderless mode shows it.
 - Use headphones with **Hear yourself**, or your speakers will feed back.
+- If two apps with their own voice use a microphone at once, the one that started last wins. A
+  voice you pick by hand meanwhile stays.
+- VoiceClear asks Windows once a second which apps use a microphone, only if you chose a voice for
+  an app. This stays on your PC.
 
 ## How it works
 

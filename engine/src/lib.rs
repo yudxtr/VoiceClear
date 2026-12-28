@@ -2,6 +2,7 @@
 //!
 //! microphone -> 48 kHz mono -> [`chain::Chain`] -> virtual cable (+ optional monitor)
 
+pub mod app_voices;
 pub mod cable;
 pub mod chain;
 pub mod denoise;
@@ -9,6 +10,7 @@ pub mod dsp;
 pub mod echo;
 pub mod effects;
 pub mod engine;
+pub mod export;
 pub mod hotkeys;
 pub mod presets;
 pub mod resample;

@@ -18,6 +18,9 @@ pub struct Settings {
     /// Presets the user saved, tuned or received.
     pub presets: Vec<SavedPreset>,
     pub preset_keys: Vec<PresetKey>,
+    pub app_voices: Vec<AppVoice>,
+    /// Set while an app's voice is on. Only the app itself changes this, not the window.
+    pub before_app: Option<BeforeApp>,
     pub indicator: Indicator,
     pub check_updates: bool,
     /// Opens the window when Windows starts the app, instead of staying in the tray.
@@ -54,6 +57,8 @@ impl Default for Settings {
             preset: "Natural".into(),
             presets: Vec::new(),
             preset_keys: Vec::new(),
+            app_voices: Vec::new(),
+            before_app: None,
             indicator: Indicator::default(),
             check_updates: true,
             show_at_startup: true,
@@ -318,6 +323,26 @@ pub struct SavedPreset {
 pub struct PresetKey {
     pub preset: String,
     pub key: Key,
+}
+
+/// The preset to use while another app listens to a microphone.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AppVoice {
+    /// The app's file name in lower case, such as "obs64.exe".
+    pub app: String,
+    pub name: String,
+    pub preset: String,
+}
+
+/// The app that chose the present voice, and the voice to go back to after it.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct BeforeApp {
+    pub app: String,
+    pub preset: String,
+    pub old_preset: String,
+    pub old_voice: Voice,
 }
 
 impl Settings {

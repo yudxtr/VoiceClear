@@ -12,7 +12,7 @@
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html { scrollbar-gutter: stable; }
+html { scrollbar-gutter: stable; scroll-padding: 80px 0 100px; }
 [hidden] { display: none !important; }
 body {
   margin: 0; min-height: 100vh; display: flex; flex-direction: column;
@@ -92,6 +92,12 @@ button.main:hover:enabled { background: #86e2c2; }
 .sound { display: grid; grid-template-columns: minmax(0, 1fr) 128px 110px auto; align-items: center; gap: 10px; }
 .sound > button:first-child { text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .sound > button[aria-pressed=true] { background: var(--voice); border-color: var(--voice); color: var(--voice-ink); }
+#appVoices { display: grid; gap: 6px; }
+#appVoices:empty { display: none; }
+.appVoice { display: flex; align-items: center; gap: 10px; }
+.appVoice select { flex: 0 1 230px; }
+#addApp { max-width: 230px; }
+.appVoice > b { flex: 1; min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .boardFoot { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 18px; align-items: end; }
 .check { display: flex; align-items: center; gap: 7px; font-size: 13px; }
 .check input { accent-color: var(--voice); }

@@ -25,7 +25,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 const DRIVER: &str = r"SYSTEM\CurrentControlSet\Services\VBAudioVACMME";
 const LISTED: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VB:VBCABLE {87459874-1236-4469}";
 
-fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
+pub fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
     s.as_ref().encode_wide().chain([0]).collect()
 }
 

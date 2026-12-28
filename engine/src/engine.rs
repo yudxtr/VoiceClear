@@ -30,8 +30,8 @@ use crate::{HOP, SAMPLE_RATE};
 
 const FFT: usize = 2048;
 pub const SPECTRUM_BINS: usize = 96;
-/// Longest recording for tuning and comparing.
-const CLIP: usize = 30 * SAMPLE_RATE;
+/// Longest recording for tuning, comparing and saving.
+const CLIP: usize = 120 * SAMPLE_RATE;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase", tag = "state", content = "message")]
@@ -226,7 +226,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Starts keeping what the microphone hears. Stops by itself after 30 seconds.
+    /// Starts keeping what the microphone hears. Stops by itself after two minutes.
     pub fn start_recording(&self) -> Result<()> {
         self.require_running()?;
         self.stop_preview();

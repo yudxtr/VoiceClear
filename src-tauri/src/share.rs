@@ -1,12 +1,12 @@
-//! Preset files, for sending a voice to a friend.
+//! Files the user saves: presets for sending a voice to a friend, and recorded clips.
 
 use std::path::PathBuf;
 use std::ptr::null;
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
-use voiceclear_engine::presets;
 use voiceclear_engine::settings::SavedPreset;
+use voiceclear_engine::{export, presets, SAMPLE_RATE};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Controls::Dialogs::{
     CommDlgExtendedError, GetSaveFileNameW, OFN_EXPLORER, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
@@ -44,20 +44,20 @@ fn read(text: &str) -> Result<SavedPreset, String> {
 }
 
 /// A file name that Windows accepts.
-fn file_name(preset: &str) -> String {
-    let name: String = preset.chars().map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '-' } else { c }).collect();
+fn file_name(name: &str, extension: &str) -> String {
+    let name: String = name.chars().map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '-' } else { c }).collect();
     let name = name.trim().trim_end_matches('.');
-    format!("{}.{EXTENSION}", if name.is_empty() { "preset" } else { name })
+    format!("{}.{extension}", if name.is_empty() { "preset" } else { name })
 }
 
 /// The Windows "Save as" dialog. Returns `None` if the user cancels.
-fn ask_where(owner: isize, suggestion: &str) -> Result<Option<PathBuf>, String> {
+fn ask_where(owner: isize, title: &str, kind: &str, extension: &str, suggestion: &str) -> Result<Option<PathBuf>, String> {
     let wide = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
     let mut path = vec![0u16; 4096];
     let suggestion = wide(suggestion);
     path[..suggestion.len()].copy_from_slice(&suggestion);
-    let filter = wide(&format!("VoiceClear preset\0*.{EXTENSION}\0\0"));
-    let (title, extension) = (wide("Share preset\0"), wide(&format!("{EXTENSION}\0")));
+    let filter = wide(&format!("{kind}\0*.{extension}\0\0"));
+    let (title, extension) = (wide(&format!("{title}\0")), wide(&format!("{extension}\0")));
     let mut ask: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     ask.lStructSize = size_of::<OPENFILENAMEW>() as u32;
     ask.hwndOwner = owner as HWND;
@@ -88,8 +88,30 @@ pub async fn export_preset(app: AppHandle, window: WebviewWindow, name: String) 
     let text = write(SavedPreset { name: name.clone(), about: about.unwrap_or_default(), voice }).map_err(|e| e.to_string())?;
     let owner = window.hwnd().map_or(0, |h| h.0 as isize);
     tauri::async_runtime::spawn_blocking(move || {
-        let Some(path) = ask_where(owner, &file_name(&name))? else { return Ok(None) };
+        let suggestion = file_name(&name, EXTENSION);
+        let Some(path) = ask_where(owner, "Share preset", "VoiceClear preset", EXTENSION, &suggestion)? else { return Ok(None) };
         std::fs::write(&path, text).map_err(|e| format!("Could not save the file: {e}"))?;
+        Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Saves the recorded clip as others would hear it with the present filters. Returns the file's
+/// name, or nothing if the user cancelled.
+#[tauri::command]
+pub async fn save_clip(app: AppHandle, window: WebviewWindow) -> Result<Option<String>, String> {
+    let engine = &app.state::<App>().engine;
+    let (settings, clip) = (engine.settings(), engine.clip());
+    if clip.len() < SAMPLE_RATE / 2 {
+        return Err("Record your voice first".into());
+    }
+    let owner = window.hwnd().map_or(0, |h| h.0 as isize);
+    tauri::async_runtime::spawn_blocking(move || {
+        let name = if settings.preset.is_empty() { "Recording".into() } else { format!("Recording, {}", settings.preset) };
+        let Some(path) = ask_where(owner, "Save recording", "Sound file", "wav", &file_name(&name, "wav"))? else { return Ok(None) };
+        let voice = export::voice(&settings, &clip).map_err(|e| format!("Could not make the file: {e:#}"))?;
+        std::fs::write(&path, export::wav(&voice)).map_err(|e| format!("Could not save the file: {e}"))?;
         Ok(path.file_name().map(|n| n.to_string_lossy().into_owned()))
     })
     .await
@@ -134,8 +156,9 @@ mod tests {
 
     #[test]
     fn file_names_are_ones_windows_accepts() {
-        assert_eq!(file_name("Deep & smooth"), "Deep & smooth.voiceclear");
-        assert_eq!(file_name(r#"a/b\c:"d"?."#), "a-b-c--d--.voiceclear");
-        assert_eq!(file_name(".."), "preset.voiceclear");
+        assert_eq!(file_name("Deep & smooth", EXTENSION), "Deep & smooth.voiceclear");
+        assert_eq!(file_name(r#"a/b\c:"d"?."#, EXTENSION), "a-b-c--d--.voiceclear");
+        assert_eq!(file_name("..", EXTENSION), "preset.voiceclear");
+        assert_eq!(file_name("Recording, a/b", "wav"), "Recording, a-b.wav");
     }
 }

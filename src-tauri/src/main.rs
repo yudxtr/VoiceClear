@@ -2,6 +2,7 @@
 
 mod cable;
 mod indicator;
+mod listeners;
 mod share;
 mod startup;
 mod tray;
@@ -99,10 +100,23 @@ fn get_presets() -> Vec<Preset> {
 }
 
 #[tauri::command]
-fn set_settings(app: State<App>, mut settings: Settings) {
+fn set_settings(app: State<App>, settings: Settings) {
+    app.engine.update(accept(settings, &app.engine.settings()));
+}
+
+/// Checks the settings from the window against those in use.
+fn accept(mut settings: Settings, now: &Settings) -> Settings {
     // Without a key there would be no way to talk.
     settings.push_to_talk &= settings.talk_key.is_some();
-    app.engine.update(settings);
+    // The window may not have heard yet that an app started or stopped listening. Its voice is
+    // then an old one, which must not come back.
+    let by = |s: &Settings| s.before_app.as_ref().map(|b| (b.app.clone(), b.preset.clone()));
+    if by(&settings) != by(now) {
+        settings.preset = now.preset.clone();
+        settings.set_voice(now.voice());
+    }
+    settings.before_app = now.before_app.clone();
+    settings
 }
 
 #[tauri::command]
@@ -451,6 +465,9 @@ fn main() {
             let handle = app.handle().clone();
             std::thread::spawn(move || tray::watch(&handle));
 
+            let handle = app.handle().clone();
+            std::thread::spawn(move || listeners::watch(&handle));
+
             // Dragging a slider changes settings many times a second, so save on a timer.
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
@@ -485,6 +502,8 @@ fn main() {
             set_startup,
             share::export_preset,
             share::import_preset,
+            share::save_clip,
+            listeners::list_apps,
             cable::get_cable,
             cable::install_cable,
             cable::check_cable,
@@ -521,6 +540,26 @@ mod tests {
         assert_eq!((sign(&s, false), sign(&s, true)), (Some(Sign::Waiting), Some(Sign::Live)));
         s.enabled = false;
         assert_eq!(sign(&s, true), None);
+    }
+
+    #[test]
+    fn a_window_that_is_behind_cannot_bring_back_an_apps_voice() {
+        use voiceclear_engine::settings::{AppVoice, BeforeApp};
+        let mut during = Settings { preset: "Radio host".into(), muted: true, ..Settings::default() };
+        during.set_voice(presets::find(&during, "Radio host").unwrap());
+        during.app_voices = vec![AppVoice { app: "a.exe".into(), name: "A".into(), preset: "Radio host".into() }];
+        during.before_app = Some(BeforeApp { app: "a.exe".into(), preset: "Radio host".into(), ..Default::default() });
+        let after = Settings::default();
+        // The app is gone, but the window still sends its voice along with another change.
+        let s = accept(during.clone(), &after);
+        assert_eq!((s.preset.as_str(), s.voice(), s.before_app), ("Natural", after.voice(), None));
+        assert!(s.muted && s.app_voices.len() == 1);
+        // The app just started, and the window does not know.
+        assert_eq!(accept(after, &during).preset, "Radio host");
+        // Normally the window decides.
+        let picked = Settings { preset: "Warm".into(), ..during.clone() };
+        assert_eq!(accept(picked.clone(), &during), picked);
+        assert!(!accept(Settings { push_to_talk: true, ..Settings::default() }, &Settings::default()).push_to_talk);
     }
 
     /// Settings written by version 0.4.0, before any of the 1.0.0 features existed.
