@@ -4,7 +4,6 @@ use anyhow::{ensure, Result};
 use df::tract::{DfParams, DfTract, RuntimeParams};
 use ndarray::{ArrayView2, ArrayViewMut2};
 
-use crate::dsp::db_to_gain;
 use crate::HOP;
 
 /// Frames the model needs before its output reflects current input.
@@ -13,56 +12,76 @@ const WARM_UP: usize = 5;
 const DELAY: usize = 3;
 /// Below this energy (-69 dB) there is nothing to hear.
 const SILENCE: f32 = 1.2e-7;
-/// Frames of silence before the model rests, long enough for pauses in quiet speech.
+/// Frames of silence before the model rests on a quiet microphone, so soft sounds between words
+/// are kept.
 const REST: usize = 100;
 
 /// The model takes speech below about -50 dB for noise and removes it, and many laptop
-/// microphones are that quiet. This finds the gain that brings any microphone to a level the
-/// model knows. The same gain is taken off again afterwards, so the user's volume stays as it was.
+/// microphones are that quiet. So it hears a quiet microphone 23 dB louder, and its answer is
+/// turned down again by the same amount. A normal microphone is left exactly as it is.
+///
+/// The gain only ever has these two values, and changes in a pause: the model needs a second to
+/// get used to a new level, and would damage the voice meanwhile.
 struct Boost {
-    /// Loudness of the loudest sound lately, in dB.
-    level: f32,
-    /// Frames since that sound.
-    age: u32,
-    gain_db: f32,
+    quiet: bool,
+    /// Frames that show the microphone is loud, and frames of quiet speech, seen lately.
+    loud: u32,
+    faint: u32,
+    /// Frames since the last sound that the model hears well as it is.
+    since_clear: u32,
+    /// Loudness of the steady background, in dB.
+    floor: f32,
     /// Gain at the start and end of the frames that are inside the model, newest first.
     ramps: [(f32, f32); DELAY + 1],
 }
 
 impl Boost {
-    const TARGET: f32 = -26.0;
-    const MOST: f32 = 45.0;
-    /// Frames to keep the gain still after a loud sound, so it does not move between words.
-    const HOLD: u32 = 50;
+    const GAIN: f32 = 14.0;
+    /// Speech this loud, or a steady background this loud, comes from a normal microphone.
+    const LOUD: f32 = -27.0;
+    const LOUD_FLOOR: f32 = -40.0;
+    const CLEAR: f32 = -38.0;
 
     fn new() -> Self {
-        // Ready for a quiet microphone from the first word; a loud one lowers it at once.
-        Self { level: -100.0, age: 0, gain_db: 0.0, ramps: [(1.0, 1.0); DELAY + 1] }
+        // Every voice survives with the gain, so start with it.
+        let ramps = [(Self::GAIN, Self::GAIN); DELAY + 1];
+        Self { quiet: true, loud: 0, faint: 0, since_clear: 0, floor: 0.0, ramps }
     }
 
-    fn raise(&mut self, frame: &mut [f32]) {
-        let now = 10.0 * energy(frame).max(1e-10).log10();
-        self.age += 1;
-        if now >= self.level {
-            (self.level, self.age) = (now, 0);
-        } else if self.age > Self::HOLD {
-            self.level = now.max(self.level - 0.2);
+    /// Chooses the gain for the next frame, whose loudness in dB is `now`.
+    fn choose(&mut self, now: f32) {
+        self.floor = now.min(self.floor + 0.02).max(-90.0);
+        self.since_clear += 1;
+        if now > Self::CLEAR {
+            (self.faint, self.since_clear) = (0, 0);
         }
-        let wanted = (Self::TARGET - self.level).clamp(0.0, Self::MOST);
-        self.gain_db += (wanted - self.gain_db).max(-4.0);
+        if self.quiet {
+            if now > Self::LOUD || self.floor > Self::LOUD_FLOOR {
+                self.loud += 1;
+            }
+            if self.loud >= 30 && now < self.floor + 6.0 {
+                (self.quiet, self.faint) = (false, 0);
+            }
+        } else if self.since_clear > 300 && now > -66.0 && now > self.floor + 12.0 {
+            // Three seconds without a clear sound, but someone is speaking.
+            self.faint += 1;
+            if self.faint >= 30 {
+                (self.quiet, self.loud) = (true, 0);
+            }
+        }
+    }
+
+    fn raise(&mut self, frame: &mut [f32], now: f32) {
+        self.choose(now);
         self.ramps.rotate_right(1);
-        self.ramps[0] = (self.ramps[1].1, db_to_gain(self.gain_db));
+        self.ramps[0] = (self.ramps[1].1, if self.quiet { Self::GAIN } else { 1.0 });
         let ramp = self.ramps[0];
-        for (i, v) in frame.iter_mut().enumerate() {
-            *v *= Self::at(ramp, i);
-        }
+        frame.iter_mut().enumerate().for_each(|(i, v)| *v *= Self::at(ramp, i));
     }
 
     fn undo(&self, frame: &mut [f32]) {
         let ramp = self.ramps[DELAY];
-        for (i, v) in frame.iter_mut().enumerate() {
-            *v /= Self::at(ramp, i);
-        }
+        frame.iter_mut().enumerate().for_each(|(i, v)| *v /= Self::at(ramp, i));
     }
 
     fn at((from, to): (f32, f32), i: usize) -> f32 {
@@ -89,6 +108,7 @@ pub struct Denoiser {
     wet: Vec<f32>,
     feed: Vec<f32>,
     silent_frames: usize,
+    resting_frames: usize,
     rng: u32,
     /// How far the model thinks speech stands above the noise, in dB, -15..=35.
     speech_db: f32,
@@ -110,6 +130,7 @@ impl Denoiser {
             wet: vec![0.0; HOP],
             feed: vec![0.0; HOP],
             silent_frames: 0,
+            resting_frames: 0,
             rng: 0x2545_F491,
             speech_db: -15.0,
             powers: [0.0; DELAY + 1],
@@ -132,14 +153,17 @@ impl Denoiser {
         self.powers.rotate_right(1);
         self.powers[0] = energy(input);
         self.feed.copy_from_slice(input);
-        self.boost.raise(&mut self.feed);
+        self.boost.raise(&mut self.feed, 10.0 * self.powers[0].max(1e-10).log10());
         self.silent_frames = if self.powers[0] < SILENCE { self.silent_frames + 1 } else { 0 };
-        if self.silent_frames > REST {
+        let rest = if self.boost.quiet { REST } else { 0 };
+        // The model stops by itself on digital silence.
+        if self.silent_frames > rest || energy(&self.feed) < SILENCE {
+            self.resting_frames += 1;
             // The model rests on digital silence, which saves most of the work in a quiet room. It
             // would replay the frames it still holds once sound returns, so first flush it with
             // inaudible noise.
             self.feed.fill(0.0);
-            if self.silent_frames <= REST + WARM_UP {
+            if self.resting_frames <= WARM_UP {
                 for v in &mut self.feed {
                     self.rng ^= self.rng << 13;
                     self.rng ^= self.rng >> 17;
@@ -147,6 +171,8 @@ impl Denoiser {
                     *v = (self.rng as f32 / u32::MAX as f32 - 0.5) * 1.4e-3;
                 }
             }
+        } else {
+            self.resting_frames = 0;
         }
         let x = ArrayView2::from_shape((1, HOP), &self.feed)?;
         let y = ArrayViewMut2::from_shape((1, HOP), &mut self.wet)?;

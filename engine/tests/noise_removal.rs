@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use voiceclear_engine::chain::Chain;
+use voiceclear_engine::denoise::Denoiser;
 use voiceclear_engine::settings::Settings;
 use voiceclear_engine::{HOP, SAMPLE_RATE};
 
@@ -88,25 +89,26 @@ fn removes_noise_without_speech() {
 #[test]
 fn leftover_audio_is_not_replayed_after_silence() {
     let clean = load("clean_freesound_33711.wav");
-    let s = noise_only();
-    let mut chain = Chain::new(&s).unwrap();
-    let talk = |chain: &mut Chain, n: usize| {
-        for f in clean.chunks_exact(HOP).take(n) {
-            chain.process(&mut f.to_vec(), &[0.0; HOP]).unwrap();
+    for (frames, gain) in [(170, 0.0), (200, 0.0), (300, 0.0), (170, -30.0), (300, -30.0)] {
+        let mut chain = Chain::new(&noise_only()).unwrap();
+        for f in clean.chunks_exact(HOP).take(frames) {
+            chain.process(&mut scaled(f, gain), &[0.0; HOP]).unwrap();
         }
-    };
-    talk(&mut chain, 200);
-    for _ in 0..500 {
-        chain.process(&mut [0.0; HOP], &[0.0; HOP]).unwrap();
+        for n in 0..500 {
+            let mut f = [0.0; HOP];
+            chain.process(&mut f, &[0.0; HOP]).unwrap();
+            // The last word may end, but nothing may come back later.
+            assert!(n < 6 || f.iter().all(|v| v.abs() < 1e-3), "old audio came back after {n} frames");
+        }
+        // Very quiet sound: loud enough to wake the model, too quiet to be the old speech.
+        let mut peak = 0.0f32;
+        for n in 0..6 {
+            let mut f: Vec<f32> = (0..HOP).map(|i| 6e-4 * ((i + n * HOP) as f32 * 0.7).sin()).collect();
+            chain.process(&mut f, &[0.0; HOP]).unwrap();
+            peak = f.iter().fold(peak, |m, v| m.max(v.abs()));
+        }
+        assert!(peak < 3e-3, "old audio came back at {peak}");
     }
-    // Very quiet sound: loud enough to wake the model, too quiet to be the old speech.
-    let mut peak = 0.0f32;
-    for n in 0..6 {
-        let mut f: Vec<f32> = (0..HOP).map(|i| 6e-4 * ((i + n * HOP) as f32 * 0.7).sin()).collect();
-        chain.process(&mut f, &[0.0; HOP]).unwrap();
-        peak = f.iter().fold(peak, |m, v| m.max(v.abs()));
-    }
-    assert!(peak < 3e-3, "old audio came back at {peak}");
 }
 
 #[test]
@@ -151,13 +153,14 @@ fn scaled(x: &[f32], db: f32) -> Vec<f32> {
 #[test]
 fn keeps_the_voice_of_a_quiet_microphone() {
     let (clean, noisy) = (load("clean_freesound_33711.wav"), load("noisy_snr0.wav"));
-    for gain in [0.0, -15.0, -30.0, -40.0] {
+    // The last is a voice at about -60 dB in noise as loud as itself.
+    for (gain, least) in [(0.0, 18.0), (-15.0, 18.0), (-30.0, 18.0), (-40.0, 15.0)] {
         let quiet = scaled(&clean, gain);
         let change = speaking(&run(&noise_only(), &quiet)) - speaking(&quiet);
         let (after, delay) = si_sdr(&clean, &run(&noise_only(), &scaled(&noisy, gain)));
         println!("{gain} dB: voice changes by {change:.1} dB, SI-SDR with noise {after:.1} dB, delay {delay}");
         assert!(change.abs() < 1.5, "{gain}: {change}");
-        assert!(after > 18.0, "{gain}: {after}");
+        assert!(after > least, "{gain}: {after}");
     }
 }
 
@@ -176,7 +179,8 @@ fn follows_a_voice_that_turns_quiet_or_loud() {
     let x: Vec<f32> = gains.iter().flat_map(|g| scaled(&clean, *g)).collect();
     let y = run(&noise_only(), &x);
     for (i, (a, b)) in x.chunks(clean.len()).zip(y.chunks(clean.len())).enumerate() {
-        let change = speaking(b) - speaking(a);
+        // It takes a few seconds to notice that a loud voice became this quiet.
+        let change = speaking(&b[5 * SAMPLE_RATE..]) - speaking(&a[5 * SAMPLE_RATE..]);
         println!("part {i}: {change:.1} dB");
         assert!(change.abs() < 2.0, "part {i}: {change}");
     }
@@ -219,4 +223,40 @@ fn rests_in_a_quiet_room_and_wakes_for_a_quiet_voice() {
     assert!(still.iter().all(|v| v.abs() < 1e-6));
     assert!(resting < working * 0.2);
     assert!(change.abs() < 1.5, "{change}");
+}
+
+/// Sentences with pauses between them, in a noisy room. A quiet microphone has to sound like a
+/// normal one, also in the first words after a pause.
+#[test]
+fn a_quiet_microphone_sounds_like_a_normal_one() {
+    let (clean, noise) = (load("clean_freesound_33711.wav"), load("noise_freesound_573577.wav"));
+    // The first second of the noise sounds like a voice, and the speech starts after 1.36 s.
+    let noise = &noise[SAMPLE_RATE * 13 / 10..];
+    let sentence = &clean[SAMPLE_RATE * 136 / 100 / HOP * HOP..][..4 * SAMPLE_RATE];
+    let mut voice = vec![0.0; 2 * SAMPLE_RATE];
+    let mut starts = Vec::new();
+    for pause in [3, 1, 2] {
+        starts.push(voice.len() + 3 * HOP);
+        voice.extend(sentence);
+        voice.resize(voice.len() + pause * SAMPLE_RATE, 0.0);
+    }
+    let mic: Vec<f32> = voice.iter().zip(noise.iter().cycle()).map(|(v, n)| v + n * 0.1).collect();
+    let hear = |gain: f32| {
+        let mut d = Denoiser::new().unwrap();
+        d.set_strength(85.0);
+        let mut y = scaled(&mic, gain);
+        y.chunks_exact_mut(HOP).for_each(|f| d.process(f, true).unwrap());
+        scaled(&y, -gain)
+    };
+    let normal = hear(0.0);
+    for gain in [-15.0, -25.0, -30.0] {
+        let quiet = hear(gain);
+        for at in &starts[1..] {
+            let (a, b) = (&normal[*at..][..SAMPLE_RATE * 3 / 10], &quiet[*at..][..SAMPLE_RATE * 3 / 10]);
+            let error: f32 = a.iter().zip(b).map(|(a, b)| (a - b).powi(2)).sum();
+            let same = 10.0 * (a.iter().map(|v| v * v).sum::<f32>() / error).log10();
+            println!("{gain} dB: differs by {:.0} dB below the voice", same);
+            assert!(same > 30.0, "{gain}: {same}");
+        }
+    }
 }
