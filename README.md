@@ -11,7 +11,7 @@ or any other app.
 
 Everything runs on your PC. Your voice is never uploaded or saved to disk.
 
-![VoiceClear with the Deep voice preset selected](docs/screenshot.png)
+![The Home page of VoiceClear, with the Deep voice preset in use](docs/screenshot.png)
 
 ## Features
 
@@ -28,8 +28,9 @@ Everything runs on your PC. Your voice is never uploaded or saved to disk.
 - **Soundboard** for MP3, WAV, OGG, FLAC and M4A files
 - **Hotkeys** for mute, push-to-talk, each sound and each preset, which also work inside games
 - **Mute sign**: a small sign on the screen shows when you are muted
+- **Starts with Windows** with your last settings, with the window open or just in the tray
 - **Updates in one click**, only accepted when signed by the maker
-- **Light in the tray**: about 16 MB of RAM with the window closed
+- **Light in the tray**: about 20 MB of RAM with the window closed
 
 ## Install
 
@@ -56,7 +57,7 @@ tray icon's menu.
 - People in a call can hear you while you record or tune. While a clip plays back, your live mic
   is paused.
 - VoiceClear looks for new versions on GitHub after it starts and every six hours. You can turn
-  this off at the bottom of the window. Your voice and settings are never sent.
+  this off in Settings. Your voice and settings are never sent.
 - The mute sign cannot appear over games in exclusive full screen. Borderless mode shows it.
 - Use headphones with **Hear yourself**, or your speakers will feed back.
 

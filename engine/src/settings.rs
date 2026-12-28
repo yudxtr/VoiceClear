@@ -20,6 +20,8 @@ pub struct Settings {
     pub preset_keys: Vec<PresetKey>,
     pub indicator: Indicator,
     pub check_updates: bool,
+    /// Opens the window when Windows starts the app, instead of staying in the tray.
+    pub show_at_startup: bool,
     pub echo: Echo,
     /// Keeps speech equally loud when the user moves.
     pub auto_volume: bool,
@@ -54,6 +56,7 @@ impl Default for Settings {
             preset_keys: Vec::new(),
             indicator: Indicator::default(),
             check_updates: true,
+            show_at_startup: true,
             echo: Echo::default(),
             auto_volume: false,
             input_device: None,

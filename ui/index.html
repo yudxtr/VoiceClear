@@ -13,10 +13,8 @@
     <h1>VoiceClear</h1>
     <p>crafted by <b>RED-JO</b></p>
   </div>
-  <p id="status" role="status"><i></i><span>Starting</span></p>
   <div class="spacer"></div>
-  <button id="mute" aria-pressed="false">Mute</button>
-  <label class="switch"><input type="checkbox" data-path="enabled"><span></span><b class="sr">Turn VoiceClear on or off</b></label>
+  <p id="status" role="status"><i></i><span>Starting</span></p>
 </header>
 
 <main>
@@ -36,9 +34,10 @@
     <button id="noticeAction" hidden></button>
   </div>
 
-  <section class="path" aria-label="Signal path">
+  <div class="page" id="pageHome" role="tabpanel" aria-labelledby="tabHome">
+    <section class="path" aria-label="Signal path">
     <div class="node">
-      <label for="input">Your microphone</label>
+      <label for="input"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/></svg>Your microphone</label>
       <select id="input"></select>
       <div class="meter" id="inMeter"><i></i></div>
       <label class="range">Input level <output></output>
@@ -46,14 +45,14 @@
     </div>
     <div class="arrow" aria-hidden="true"><span id="cut">0 dB</span><small>noise removed</small></div>
     <div class="node">
-      <label for="output">Virtual mic output</label>
+      <label for="output"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h11M11 8l4 4-4 4M19 5v14"/></svg>Virtual mic output</label>
       <select id="output"></select>
       <div class="meter" id="outMeter"><i></i></div>
       <label class="range">Output level <output></output>
         <input type="range" min="-20" max="20" step="0.5" data-path="outputGainDb" data-unit=" dB" data-signed></label>
     </div>
     <div class="node">
-      <div class="row"><label for="monitor">Hear yourself</label>
+      <div class="row"><label for="monitor"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14v-2a8 8 0 0 1 16 0v2M4 14h3v6H5a1 1 0 0 1-1-1zM20 14h-3v6h2a1 1 0 0 0 1-1z"/></svg>Hear yourself</label>
         <label class="switch"><input type="checkbox" data-path="monitor.enabled"><span></span><b class="sr">Hear yourself</b></label></div>
       <select id="monitor"></select>
       <p class="hint">Use headphones, or your speakers will feed back.</p>
@@ -61,9 +60,39 @@
         <input type="range" min="-40" max="6" step="1" data-path="monitor.volumeDb" data-unit=" dB" data-signed></label>
     </div>
   </section>
+    <div class="two">
+      <section class="card" data-module="noise.enabled">
+        <div class="row"><h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5l1.9 5.1L18 12l-5.1 1.9L11 19l-1.9-5.1L4 12l5.1-1.9zM19 4v4M17 6h4"/></svg>AI noise removal</h2>
+        <label class="switch"><input type="checkbox" data-path="noise.enabled"><span></span><b class="sr">AI noise removal</b></label></div>
+        <p class="hint">Keyboard, fans, traffic and other background sound.</p>
+        <label class="range big">Strength <output></output>
+        <input type="range" min="0" max="100" step="1" data-path="noise.strength" data-unit="%"></label>
+      </section>
+      <section class="card" id="voiceNow" aria-labelledby="voiceTitle">
+        <div class="row"><h2 id="voiceTitle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4"/></svg>Your voice</h2><button id="changeVoice">Change</button></div>
+        <b id="voiceName"></b>
+        <p class="hint" id="voiceAbout"></p>
+      </section>
+    </div>
+    <div class="two">
+      <section class="card" data-module="echo.enabled">
+        <div class="row"><h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM17 9.5l4 5M21 9.5l-4 5"/></svg>Echo removal</h2><span id="echoLamp" class="lamp">0 dB</span>
+        <label class="switch"><input type="checkbox" data-path="echo.enabled"><span></span><b class="sr">Echo removal</b></label></div>
+        <p class="hint" id="echoText"></p>
+        <label class="range" for="echoDevice">Speakers you listen with</label>
+        <select id="echoDevice"></select>
+      </section>
+      <section class="card" data-module="autoVolume">
+        <div class="row"><h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M5 14l4-4 4 3 6-7M15 6h4v4"/></svg>Automatic volume</h2><span id="autoLamp" class="lamp">0 dB</span>
+        <label class="switch"><input type="checkbox" data-path="autoVolume"><span></span><b class="sr">Automatic volume</b></label></div>
+        <p class="hint">Keeps you equally loud when you lean back, turn your head or speak softly. Works best with AI noise removal on.</p>
+      </section>
+    </div>
+  </div>
 
-  <section class="card" aria-labelledby="studioTitle">
-    <div class="row"><h2 id="studioTitle">Tune and compare</h2>
+  <div class="page" id="pageVoices" role="tabpanel" aria-labelledby="tabVoices" hidden>
+    <section class="card" aria-labelledby="studioTitle">
+    <div class="row"><h2 id="studioTitle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v4M12 17v4M3 12h4M17 12h4M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z"/></svg>Tune and compare</h2>
       <button id="tune" class="main">Tune to my voice</button></div>
     <p class="hint" id="studioText"></p>
     <div class="bar" id="studioBar" hidden><i></i></div>
@@ -74,9 +103,8 @@
     </div>
     <ul id="notes" hidden></ul>
   </section>
-
-  <section class="card" id="presetCard" aria-labelledby="presetTitle">
-    <div class="row"><h2 id="presetTitle">Voice presets</h2>
+    <section class="card" id="presetCard" aria-labelledby="presetTitle">
+    <div class="row"><h2 id="presetTitle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z"/></svg>Voice presets</h2>
       <button id="deletePreset" class="quiet" hidden>Delete</button>
       <button id="importPreset" class="quiet">Import…</button>
       <button id="sharePreset" class="quiet">Share…</button>
@@ -86,10 +114,74 @@
     <div class="row" id="presetKeyRow"><p class="hint" id="presetKeyText"></p><span class="keySlot" id="presetKey"></span></div>
     <p class="hint" id="presetText" role="status" hidden></p>
   </section>
+    <section class="card">
+      <div class="row"><h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L15 9M17 3v4M15 5h4M19 12v4M17 14h4"/></svg>Voice effect</h2></div>
+      <div id="effects" class="chips" role="radiogroup" aria-label="Voice effect"></div>
+      <label class="range" id="effectAmount">Amount <output></output>
+        <input type="range" min="0" max="100" step="1" data-path="effect.amount" data-unit="%"></label>
+    </section>
+  </div>
 
-  <div class="grid">
-    <section class="card board" id="board" aria-labelledby="boardTitle">
-      <div class="row"><h2 id="boardTitle">Soundboard</h2>
+  <div class="page" id="pageFilters" role="tabpanel" aria-labelledby="tabFilters" hidden>
+    <section class="card" data-module="eq.enabled">
+      <div class="row"><h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16M12 4v16M18 4v16M4 9h4M10 15h4M16 8h4"/></svg>Equalizer</h2>
+        <button id="flat" class="quiet">Flatten</button>
+        <label class="switch"><input type="checkbox" data-path="eq.enabled"><span></span><b class="sr">Equalizer</b></label></div>
+      <canvas id="curve" aria-label="Equalizer curve. Use the fields below to edit with the keyboard."></canvas>
+      <div class="band">
+        <label>Band <select id="bandPick"></select></label>
+        <label>Frequency <input id="bandFreq" type="number" min="20" max="20000" step="1"> Hz</label>
+        <label>Gain <input id="bandGain" type="number" min="-18" max="18" step="0.5"> dB</label>
+        <label>Width (Q) <input id="bandQ" type="number" min="0.3" max="8" step="0.1"></label>
+      </div>
+    </section>
+    <div class="two">
+      <section class="card" data-module="gate.enabled">
+      <div class="row"><h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M19 4v16M9 12h6"/></svg>Noise gate</h2><span id="gateLamp" class="lamp">Closed</span>
+        <label class="switch"><input type="checkbox" data-path="gate.enabled"><span></span><b class="sr">Noise gate</b></label></div>
+      <p class="hint">Goes fully silent when you stop talking.</p>
+      <label class="range">Opens above <output></output>
+        <input type="range" min="-80" max="-10" step="1" data-path="gate.thresholdDb" data-unit=" dB"></label>
+      <label class="range">Fade out <output></output>
+        <input type="range" min="40" max="800" step="10" data-path="gate.releaseMs" data-unit=" ms"></label>
+    </section>
+      <section class="card" data-module="compressor.enabled">
+      <div class="row"><h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v6M9 6.5l3 3 3-3M12 21v-6M9 17.5l3-3 3 3"/></svg>Compressor</h2><span id="reduction" class="lamp">0 dB</span>
+        <label class="switch"><input type="checkbox" data-path="compressor.enabled"><span></span><b class="sr">Compressor</b></label></div>
+      <p class="hint">Evens out quiet and loud speech.</p>
+      <label class="range">Threshold <output></output>
+        <input type="range" min="-50" max="0" step="1" data-path="compressor.thresholdDb" data-unit=" dB"></label>
+      <label class="range">Ratio <output></output>
+        <input type="range" min="1" max="12" step="0.5" data-path="compressor.ratio" data-unit=":1"></label>
+      <label class="range">Boost <output></output>
+        <input type="range" min="0" max="18" step="0.5" data-path="compressor.makeupDb" data-unit=" dB" data-signed></label>
+    </section>
+    </div>
+    <div class="two">
+      <section class="card" data-module="depth.enabled">
+        <div class="row"><h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9c3-4 5 4 8 0s5 4 8 0M4 16c3-4 5 4 8 0s5 4 8 0"/></svg>Voice depth</h2>
+        <label class="switch"><input type="checkbox" data-path="depth.enabled"><span></span><b class="sr">Voice depth</b></label></div>
+        <label class="range">Deeper chest, same pitch <output></output>
+        <input type="range" min="0" max="100" step="1" data-path="depth.amount" data-unit="%"></label>
+      </section>
+      <section class="card" data-module="deEsser.enabled">
+        <div class="row"><h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 7.5A4 3.5 0 0 0 8 8c0 4.500 8 3 8 8a4 3.500 0 0 1-8 .5"/></svg>De-esser</h2>
+        <label class="switch"><input type="checkbox" data-path="deEsser.enabled"><span></span><b class="sr">De-esser</b></label></div>
+        <label class="range">Softens harsh “s” sounds <output></output>
+        <input type="range" min="0" max="100" step="1" data-path="deEsser.amount" data-unit="%"></label>
+      </section>
+    </div>
+    <section class="card" data-module="lowCut.enabled">
+        <div class="row"><h2><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18c5 0 5-11 9-11h7"/></svg>Low cut</h2>
+        <label class="switch"><input type="checkbox" data-path="lowCut.enabled"><span></span><b class="sr">Low cut</b></label></div>
+        <label class="range">Removes rumble below <output></output>
+        <input type="range" min="40" max="250" step="5" data-path="lowCut.freq" data-unit=" Hz"></label>
+      </section>
+  </div>
+
+  <div class="page" id="pageSoundboard" role="tabpanel" aria-labelledby="tabSoundboard" hidden>
+    <section class="card" id="board" aria-labelledby="boardTitle">
+      <div class="row"><h2 id="boardTitle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6"/></svg>Soundboard</h2>
         <button id="stopSounds" class="quiet" hidden>Stop all</button>
         <button id="addSound">Add sounds…</button>
         <input type="file" id="soundFiles" accept=".mp3,.wav,.ogg,.flac,.m4a,.aac" multiple hidden></div>
@@ -101,125 +193,68 @@
         <label class="check"><input type="checkbox" data-path="hearSounds"> Play in my headphones too</label>
       </div>
     </section>
-
-    <section class="card keys" aria-labelledby="keysTitle">
-      <h2 id="keysTitle">Hotkeys and mute sign</h2>
-      <div class="row"><span>Mute</span><span class="keySlot" id="muteKey"></span></div>
-      <div class="row"><span>Talk key</span><span class="keySlot" id="talkKey"></span></div>
-      <div class="row"><label for="ptt">Push to talk</label>
-        <label class="switch"><input type="checkbox" id="ptt"><span></span></label></div>
-      <p class="hint">Hotkeys also work inside games. The key still reaches the game, so F-keys, the number pad and mouse side buttons work best.</p>
-      <div class="row"><label for="signShow">Mute sign on screen</label>
-        <select id="signShow" class="small"><option value="never">Never</option><option value="muted">When muted</option><option value="always">Always</option></select></div>
-      <div class="row" id="signCornerRow"><label for="signCorner">Where</label>
-        <select id="signCorner" class="small"><option value="topLeft">Top left</option><option value="topRight">Top right</option><option value="bottomLeft">Bottom left</option><option value="bottomRight">Bottom right</option></select></div>
-      <p class="hint">Stays above other windows and lets clicks through. Games in exclusive full screen hide it; borderless mode shows it.</p>
-      <div class="row"><label for="startup">Start with Windows</label>
-        <label class="switch"><input type="checkbox" id="startup"><span></span></label></div>
-      <p class="hint" id="startupText">Opens in the tray, ready for calls.</p>
-    </section>
-    <section class="card twin">
-      <div data-module="echo.enabled">
-        <div class="row"><h2>Echo removal</h2><span id="echoLamp" class="lamp">0 dB</span>
-          <label class="switch"><input type="checkbox" data-path="echo.enabled"><span></span><b class="sr">Echo removal</b></label></div>
-        <p class="hint" id="echoText"></p>
-        <label class="range" for="echoDevice">Speakers you listen with</label>
-        <select id="echoDevice"></select>
-      </div>
-      <div data-module="autoVolume">
-        <div class="row"><h2>Automatic volume</h2><span id="autoLamp" class="lamp">0 dB</span>
-          <label class="switch"><input type="checkbox" data-path="autoVolume"><span></span><b class="sr">Automatic volume</b></label></div>
-        <p class="hint">Keeps you equally loud when you lean back, turn your head or speak softly. Works best with AI noise removal on.</p>
-      </div>
-    </section>
-
-    <section class="card pair">
-      <div data-module="noise.enabled">
-      <div class="row"><h2>AI noise removal</h2>
-        <label class="switch"><input type="checkbox" data-path="noise.enabled"><span></span><b class="sr">AI noise removal</b></label></div>
-      <p class="hint">Keyboard, fans, traffic and other background sound.</p>
-      <label class="range big">Strength <output></output>
-        <input type="range" min="0" max="100" step="1" data-path="noise.strength" data-unit="%"></label>
-      </div>
-      <div data-module="lowCut.enabled">
-        <div class="row"><h2>Low cut</h2>
-          <label class="switch"><input type="checkbox" data-path="lowCut.enabled"><span></span><b class="sr">Low cut</b></label></div>
-        <label class="range">Removes rumble below <output></output>
-          <input type="range" min="40" max="250" step="5" data-path="lowCut.freq" data-unit=" Hz"></label>
-      </div>
-    </section>
-
-
-    <section class="card eq" data-module="eq.enabled">
-      <div class="row"><h2>Equalizer</h2>
-        <button id="flat" class="quiet">Flatten</button>
-        <label class="switch"><input type="checkbox" data-path="eq.enabled"><span></span><b class="sr">Equalizer</b></label></div>
-      <canvas id="curve" aria-label="Equalizer curve. Use the fields below to edit with the keyboard."></canvas>
-      <div class="band">
-        <label>Band <select id="bandPick"></select></label>
-        <label>Frequency <input id="bandFreq" type="number" min="20" max="20000" step="1"> Hz</label>
-        <label>Gain <input id="bandGain" type="number" min="-18" max="18" step="0.5"> dB</label>
-        <label>Width (Q) <input id="bandQ" type="number" min="0.3" max="8" step="0.1"></label>
-      </div>
-    </section>
-
-    <section class="card" data-module="gate.enabled">
-      <div class="row"><h2>Noise gate</h2><span id="gateLamp" class="lamp">Closed</span>
-        <label class="switch"><input type="checkbox" data-path="gate.enabled"><span></span><b class="sr">Noise gate</b></label></div>
-      <p class="hint">Goes fully silent when you stop talking.</p>
-      <label class="range">Opens above <output></output>
-        <input type="range" min="-80" max="-10" step="1" data-path="gate.thresholdDb" data-unit=" dB"></label>
-      <label class="range">Fade out <output></output>
-        <input type="range" min="40" max="800" step="10" data-path="gate.releaseMs" data-unit=" ms"></label>
-    </section>
-
-    <section class="card" data-module="compressor.enabled">
-      <div class="row"><h2>Compressor</h2><span id="reduction" class="lamp">0 dB</span>
-        <label class="switch"><input type="checkbox" data-path="compressor.enabled"><span></span><b class="sr">Compressor</b></label></div>
-      <p class="hint">Evens out quiet and loud speech.</p>
-      <label class="range">Threshold <output></output>
-        <input type="range" min="-50" max="0" step="1" data-path="compressor.thresholdDb" data-unit=" dB"></label>
-      <label class="range">Ratio <output></output>
-        <input type="range" min="1" max="12" step="0.5" data-path="compressor.ratio" data-unit=":1"></label>
-      <label class="range">Boost <output></output>
-        <input type="range" min="0" max="18" step="0.5" data-path="compressor.makeupDb" data-unit=" dB" data-signed></label>
-    </section>
-
-    <section class="card pair">
-      <div data-module="depth.enabled">
-        <div class="row"><h2>Voice depth</h2>
-          <label class="switch"><input type="checkbox" data-path="depth.enabled"><span></span><b class="sr">Voice depth</b></label></div>
-        <label class="range">Deeper chest, same pitch <output></output>
-          <input type="range" min="0" max="100" step="1" data-path="depth.amount" data-unit="%"></label>
-      </div>
-      <div data-module="deEsser.enabled">
-        <div class="row"><h2>De-esser</h2>
-          <label class="switch"><input type="checkbox" data-path="deEsser.enabled"><span></span><b class="sr">De-esser</b></label></div>
-        <label class="range">Softens harsh “s” sounds <output></output>
-          <input type="range" min="0" max="100" step="1" data-path="deEsser.amount" data-unit="%"></label>
-      </div>
-    </section>
-
-    <section class="card wide">
-      <div class="row"><h2>Voice effect</h2></div>
-      <div id="effects" class="chips" role="radiogroup" aria-label="Voice effect"></div>
-      <label class="range" id="effectAmount">Amount <output></output>
-        <input type="range" min="0" max="100" step="1" data-path="effect.amount" data-unit="%"></label>
-    </section>
-
   </div>
 
-  <section class="signature" aria-label="About">
-    <div><p>Crafted by</p><canvas id="sign" role="img" aria-label="RED-JO"></canvas></div>
-    <div class="about">
-      <p><b id="appVersion">VoiceClear</b> <span id="versionText" role="status"></span></p>
-      <div class="chips"><button id="checkUpdate">Check for updates</button><button id="website" class="quiet">Open the website</button></div>
-      <label class="check"><input type="checkbox" data-path="checkUpdates"> Look for updates automatically</label>
+  <div class="page" id="pageSettings" role="tabpanel" aria-labelledby="tabSettings" hidden>
+    <section class="notice good info" aria-labelledby="useTitle">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 7.6v.1"/></svg>
+      <div><h2 id="useTitle">Use VoiceClear in your apps</h2><p id="useText"></p></div>
+    </section>
+    <div class="two">
+      <div class="stack">
+        <section class="card" aria-labelledby="keysTitle">
+          <h2 id="keysTitle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3zM7 11h.1M12 11h.1M17 11h.1M8 14h8"/></svg>Hotkeys</h2>
+          <div class="row"><span>Mute</span><span class="keySlot" id="muteKey"></span></div>
+          <div class="row"><span>Talk key</span><span class="keySlot" id="talkKey"></span></div>
+          <div class="row"><label for="ptt">Push to talk</label>
+            <label class="switch"><input type="checkbox" id="ptt"><span></span></label></div>
+          <p class="hint">Hotkeys also work inside games. The key still reaches the game, so F-keys, the number pad and mouse side buttons work best.</p>
+        </section>
+        <section class="card" aria-labelledby="aboutTitle">
+          <div class="row"><h2 id="aboutTitle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.500-5.800M20 4v4h-4"/></svg>Version and updates</h2><b id="appVersion"></b></div>
+          <p class="hint" id="versionText" role="status"></p>
+          <div class="chips"><button id="checkUpdate">Check for updates</button><button id="website" class="quiet">Open the website</button></div>
+          <label class="check"><input type="checkbox" data-path="checkUpdates"> Look for updates automatically</label>
+        </section>
+      </div>
+      <div class="stack">
+        <section class="card" aria-labelledby="signTitle">
+          <h2 id="signTitle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H4zM9 20h6"/></svg>Mute sign</h2>
+          <div class="row"><label for="signShow">Show it on screen</label>
+            <select id="signShow" class="small"><option value="never">Never</option><option value="muted">When muted</option><option value="always">Always</option></select></div>
+          <div class="row" id="signCornerRow"><label for="signCorner">Where</label>
+            <select id="signCorner" class="small"><option value="topLeft">Top left</option><option value="topRight">Top right</option><option value="bottomLeft">Bottom left</option><option value="bottomRight">Bottom right</option></select></div>
+          <p class="hint">Stays above other windows and lets clicks through. Games in exclusive full screen hide it; borderless mode shows it.</p>
+        </section>
+        <section class="card" aria-labelledby="startTitle">
+          <h2 id="startTitle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v8M7 7a7 7 0 1 0 10 0"/></svg>Start with Windows</h2>
+          <div class="row"><label for="startup">Start with my last settings</label>
+            <label class="switch"><input type="checkbox" id="startup"><span></span></label></div>
+          <label class="check" id="showAtStartup"><input type="checkbox" data-path="showAtStartup"> Open the window too</label>
+          <p class="hint" id="startupText">Without the window, it waits in the tray near the clock.</p>
+        </section>
+      </div>
     </div>
-  </section>
+    <section class="signature" aria-label="Made by">
+      <p>Crafted by</p>
+      <canvas id="sign" role="img" aria-label="RED-JO"></canvas>
+    </section>
+  </div>
 </main>
 
 <footer><span id="health"></span></footer>
+
+<nav class="dock" id="dock" aria-label="Pages">
+  <div class="tabs" id="tabs" role="tablist">
+    <button role="tab" id="tabHome" aria-controls="pageHome" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Home</button>
+    <button role="tab" id="tabVoices" aria-controls="pageVoices" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4"/></svg>Voices</button>
+    <button role="tab" id="tabFilters" aria-controls="pageFilters" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></svg>Filters</button>
+    <button role="tab" id="tabSoundboard" aria-controls="pageSoundboard" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M4 9v6h4l5 4V5L8 9zM16.5 9a4 4 0 0 1 0 6M19 6.5a8 8 0 0 1 0 11"/></svg>Soundboard</button>
+    <button role="tab" id="tabSettings" aria-controls="pageSettings" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path pathLength="1" d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-2.82 1.18V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0-1.18-2.82H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 2.82-1.18V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 2.82 1.18l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0 1.18 2.82H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>Settings</button>
+  </div>
+  <button id="mute" aria-pressed="false" aria-label="Mute microphone"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/><path class="slash" pathLength="1" d="M4.500 3.500l15 17"/></svg></button>
+  <button id="run" aria-pressed="false" aria-label="Run VoiceClear"><i class="ring"></i><span class="face"><svg class="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><svg class="stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6.5" y="6.5" width="11" height="11" rx="2.5"/></svg><span class="live" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="spin"></span></span><span id="runText">Run</span></button>
+</nav>
 
 <dialog id="nameDialog">
   <form method="dialog">

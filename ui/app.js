@@ -199,7 +199,9 @@ function render() {
   }
   for (const el of document.querySelectorAll("[data-module]")) el.classList.toggle("dim", !get(el.dataset.module));
   $("mute").setAttribute("aria-pressed", settings.muted);
-  $("mute").textContent = settings.muted ? "Muted" : "Mute";
+  const micLabel = settings.muted ? "Unmute microphone" : "Mute microphone";
+  $("mute").setAttribute("aria-label", micLabel);
+  $("mute").title = micLabel + (settings.muteKey ? ` (${settings.muteKey.label})` : "");
   for (const b of $("effects").children) {
     const on = b.dataset.kind === settings.effect.kind;
     b.setAttribute("aria-checked", on);
@@ -210,6 +212,10 @@ function render() {
   $("signCorner").value = settings.indicator.corner;
   $("signCornerRow").hidden = settings.indicator.show === "never";
   $("echoDevice").disabled = !settings.echo.enabled;
+  const chosen = saved(settings.preset) ?? builtIn.find((p) => p.name === settings.preset);
+  setText($("voiceName"), chosen?.name ?? "Your own mix");
+  setText($("voiceAbout"), chosen ? chosen.about : "Filters you set yourself");
+  renderRun();
   renderKeys();
   renderBand();
   renderNotice();
@@ -264,9 +270,10 @@ function renderNotice() {
   const act = $("noticeAction");
   const state = levels?.status.state;
   let kind = "", text = "", button = "", page = "";
+  setText($("useText"), `In Discord, Zoom, Teams, OBS, a game or any other app, open the audio settings and choose “${micNameFor(settings.outputDevice ?? "") ?? "CABLE Output"}” as the microphone. Turn off the app's own noise suppression, so your voice is not cleaned twice.`);
   if (!settings.outputDevice) {
     if (devices.outputs.some((n) => CABLE_IN.test(n))) text = "Choose a virtual mic output to start.";
-    else { text = "VB-CABLE is not installed yet. It adds the virtual mic that Discord and other apps can use. Install it, restart your PC, then open VoiceClear again."; button = "Get VB-CABLE"; page = "cable"; }
+    else { text = "VB-CABLE is not installed yet. It adds the virtual mic that your calls, games and other apps can use. Install it, restart your PC, then open VoiceClear again."; button = "Get VB-CABLE"; page = "cable"; }
   } else if (state === "error") {
     kind = "bad"; text = `${levels.status.message}. Trying again automatically.`;
   } else if (settings.inputDevice && micNameFor(settings.outputDevice) === settings.inputDevice) {
@@ -276,9 +283,6 @@ function renderNotice() {
   } else if (devices.defaultOutput === settings.outputDevice) {
     text = "Windows is playing all PC sound into the virtual mic, so you cannot hear it but people in your calls can. In sound settings, set Output to your speakers or headphones.";
     button = "Open sound settings"; page = "sound";
-  } else {
-    const mic = micNameFor(settings.outputDevice);
-    if (mic) { kind = "good"; text = `In Discord, open Voice & Video settings and set Input Device to “${mic}”. Turn off Discord's own noise suppression.`; }
   }
   box.hidden = !text;
   box.className = `notice ${kind}`;
@@ -508,7 +512,7 @@ function renderStudio() {
   if (studio === "tuning" && clip >= TUNE_SECONDS) { measure(); return; }
 
   let text = "Records you for 10 seconds, then builds presets that fit your voice and your mic. People in a call can hear you while you record.";
-  if (!running) text = "Turn VoiceClear on to record your voice.";
+  if (!running) text = "Press Run to record your voice.";
   else if (studio === "tuning") text = READ;
   else if (studio === "recording") text = `Recording, ${clip.toFixed(0)} of 30 seconds. Speak as you would in a call.`;
   else if (studio === "measuring") text = "Measuring your voice. This takes a few seconds.";
@@ -629,10 +633,16 @@ $("ptt").onchange = () => {
   } else change("pushToTalk", $("ptt").checked);
 };
 $("startup").onchange = async () => {
+  $("startupText").classList.remove("bad");
   try { await invoke("set_startup", { on: $("startup").checked }); }
   catch (e) { $("startupText").textContent = String(e); $("startupText").classList.add("bad"); }
-  $("startup").checked = await invoke("get_startup");
+  await showStartup();
 };
+async function showStartup() {
+  $("startup").checked = await invoke("get_startup");
+  $("showAtStartup").hidden = !$("startup").checked;
+  if (!$("startupText").classList.contains("bad")) $("startupText").textContent = $("startup").checked ? "Without the window, it waits in the tray near the clock." : "VoiceClear opens by itself after you turn on your PC.";
+}
 
 // ---------------------------------------------------------------- soundboard
 
@@ -728,16 +738,21 @@ async function tick() {
     try {
       levels = await invoke("get_levels");
       const ptt = levels.status.state === "running" && settings.pushToTalk && settings.talkKey;
-      const key = JSON.stringify([levels.status, ptt && [settings.talkKey.label, levels.talking]]);
+      const key = JSON.stringify([levels.status, ptt && [settings.talkKey.label, levels.talking], levels.recording, levels.preview != null, settings.muted]);
       if (key !== shownStatus) {
         shownStatus = key;
         const [text, cls] = STATUS[levels.status.state];
-        $("status").className = cls;
-        $("status").lastElementChild.textContent = ptt ? (levels.talking ? "Talking" : `Hold ${settings.talkKey.label} to talk`) : text;
+        // Both keep going on other pages, so say so where it is always seen.
+        const clip = levels.preview != null ? "Playing your clip" : levels.recording ? "Recording" : "";
+        const silent = !ptt && settings.muted && levels.status.state === "running";
+        $("status").className = clip ? "waiting" : silent ? "error" : cls;
+        $("status").lastElementChild.textContent = clip || (ptt ? (levels.talking ? "Talking" : `Hold ${settings.talkKey.label} to talk`) : silent ? "Muted" : text);
         renderNotice();
+        renderRun();
       }
       meter("inMeter", levels.inputDb);
       meter("outMeter", levels.outputDb);
+      moveRun();
       setText($("cut"), `${Math.round(levels.noiseCutDb) > 0 ? "−" : ""}${Math.round(levels.noiseCutDb)} dB`);
       const open = settings.gate.enabled && levels.gateOpen;
       $("gateLamp").hidden = !settings.gate.enabled;
@@ -794,7 +809,7 @@ $("website").onclick = () => invoke("open_help", { page: "website" }).catch(cons
 const sign = $("sign"), pen = sign.getContext("2d");
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
 let columns = [], signW = 0, signH = 0, formed = calm ? 1 : 0, forming = false;
-let near = 0, hovering = false, pointer = 0, signRaf = 0, signLast = 0;
+let signDue = false, near = 0, hovering = false, pointer = 0, signRaf = 0, signLast = 0;
 
 function layoutSign() {
   const w = sign.clientWidth, dpr = window.devicePixelRatio || 1;
@@ -856,10 +871,110 @@ new ResizeObserver(layoutSign).observe(sign);
 if (!calm) {
   sign.onpointermove = (e) => { pointer = e.offsetX; hovering = true; wakeSign(); };
   sign.onpointerleave = sign.onpointercancel = () => { hovering = false; };
-  new IntersectionObserver((entries, self) => {
-    if (entries.some((e) => e.isIntersecting)) { self.disconnect(); forming = true; wakeSign(); }
+  // On a small window the signature is further down, so wait until it can be seen.
+  new IntersectionObserver((entries) => {
+    if (signDue && entries.some((e) => e.isIntersecting)) { signDue = false; forming = true; wakeSign(); }
   }, { threshold: .6 }).observe(sign);
 }
+/** Forms the name again from the wave. */
+function replaySign() {
+  if (calm) return;
+  signDue = true; forming = false; formed = 0;
+  if (columns.length) drawSign();
+}
+
+// ---------------------------------------------------------------- pages and the floating bar
+
+const tabs = [...$("tabs").children], pageOf = (t) => $(t.getAttribute("aria-controls"));
+const lit = document.createElement("div");
+lit.className = "lit"; lit.setAttribute("aria-hidden", "true");
+lit.append(...tabs.map((t) => { const s = document.createElement("span"); s.innerHTML = t.innerHTML; return s; }));
+$("tabs").append(lit);
+
+let shownTab = -1;
+const spot = (t) => [t.offsetLeft, t.offsetWidth];
+const cutTo = (x, w) => `inset(0px ${lit.offsetWidth - x - w}px 0px ${x}px round 14px)`;
+/** Where the green is right now, also halfway through a move. */
+function litNow() {
+  const v = getComputedStyle(lit).clipPath.match(/-?[\d.]+px/g)?.map(parseFloat) ?? [];
+  return v.length < 4 ? spot(tabs[shownTab]) : [v[3], lit.offsetWidth - v[1] - v[3]];
+}
+function openPage(to) {
+  if (to === shownTab) return;
+  const from = shownTab, dir = Math.sign(to - from), tab = tabs[to], page = pageOf(tab);
+  const [x0, w0] = from < 0 ? [0, 0] : litNow();
+  shownTab = to;
+  tabs.forEach((t, i) => {
+    t.setAttribute("aria-selected", i === to);
+    t.tabIndex = i === to ? 0 : -1;
+    pageOf(t).hidden = i !== to;
+  });
+  window.scrollTo(0, 0);
+  lit.getAnimations().forEach((a) => a.cancel());
+  const [x1, w1] = spot(tab);
+  lit.style.clipPath = cutTo(x1, w1);
+  if (page.id === "pageSettings") replaySign();
+  if (from < 0 || calm) return;
+
+  // The green stretches towards the new tab, then lets go of the old one.
+  const start = dir > 0 ? x0 + (x1 - x0) * .35 : Math.min(x0, x1);
+  const end = dir > 0 ? Math.max(x0 + w0, x1 + w1) : x0 + w0 + (x1 - x0) * .35;
+  const past = to > 0 && to < tabs.length - 1 ? dir * 5 : 0;
+  lit.animate([
+    { clipPath: cutTo(x0, w0), easing: "cubic-bezier(.5,0,.8,.4)" },
+    { clipPath: cutTo(start, end - start), offset: .42, easing: "cubic-bezier(.2,.9,.3,1)" },
+    { clipPath: cutTo(x1 + past, w1), offset: .76, easing: "ease-out" },
+    { clipPath: cutTo(x1, w1) },
+  ], { duration: 460 });
+  for (const e of [tab, lit.children[to]]) {
+    e.querySelector("path").animate([{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }], { duration: 520, easing: "ease-out" });
+    if (page.id === "pageSettings") e.querySelector("svg").animate([{ rotate: "-90deg" }, { rotate: "0deg" }], { duration: 620, easing: "cubic-bezier(.2,.9,.3,1)" });
+  }
+  const cards = [...page.children].flatMap((c) => c.matches(".two, .path") ? [...c.children] : [c]);
+  cards.forEach((c, i) => c.animate([{ opacity: 0, translate: `${dir * 34}px 10px`, scale: .985 }, { opacity: 1, translate: "0 0", scale: 1 }],
+    { duration: 380, delay: Math.min(i, 7) * 38, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" }));
+}
+tabs.forEach((t, i) => {
+  t.onclick = () => openPage(i);
+  t.onkeydown = (e) => {
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    const n = (next + tabs.length) % tabs.length;
+    openPage(n); tabs[n].focus();
+  };
+});
+new ResizeObserver(() => { if (shownTab >= 0) lit.style.clipPath = cutTo(...spot(tabs[shownTab])); }).observe($("tabs"));
+$("changeVoice").onclick = () => { openPage(1); tabs[1].focus(); };
+
+// ---------------------------------------------------------------- the Run button
+
+const RUN = { off: ["off", "Run"], running: ["on", "Running"], starting: ["starting", "Starting"], needsOutput: ["waiting", "Waiting"], error: ["waiting", "Waiting"] };
+const runBars = [...$("run").querySelectorAll(".live i")];
+function renderRun() {
+  // Until the engine has caught up with a press, show what was asked for.
+  const state = levels?.status.state ?? "starting";
+  const [cls, text] = RUN[!settings.enabled ? "off" : state === "off" ? "starting" : state];
+  const run = $("run");
+  if (!run.classList.contains(cls)) run.className = cls;
+  run.setAttribute("aria-pressed", settings.enabled);
+  setText($("runText"), settings.enabled && run.matches(":hover") ? "Stop" : text);
+}
+$("run").onpointerenter = $("run").onpointerleave = renderRun;
+$("run").onclick = () => {
+  change("enabled", !settings.enabled);
+  if (!calm) $("run").querySelector(".ring").animate([{ opacity: .9, scale: 1 }, { opacity: 0, scale: "1.25 1.7" }], { duration: 520, easing: "ease-out" });
+};
+/** The bars on the button follow the voice that others hear. */
+function moveRun() {
+  if (!$("run").classList.contains("on")) return;
+  const loud = clamp((levels.outputDb + 55) / 45, 0, 1), t = performance.now() / 90;
+  runBars.forEach((b, i) => { b.style.transform = `scaleY(${(.18 + .82 * loud * (.55 + .45 * Math.sin(t + i * 1.9))).toFixed(2)})`; });
+}
+
+openPage(0);
+if (!calm) $("dock").animate([{ translate: "-50% 90px", opacity: 0 }, { translate: "-50% -6px", opacity: 1, offset: .7 }, { translate: "-50% 0", opacity: 1 }],
+  { duration: 700, delay: 150, easing: "cubic-bezier(.2,.8,.3,1)", fill: "backwards" });
 
 (async () => {
   [settings, builtIn] = await Promise.all([invoke("get_settings"), invoke("get_presets")]);
@@ -869,7 +984,7 @@ if (!calm) {
   render();
   drawSounds();
   renderStudio();
-  $("startup").checked = await invoke("get_startup");
+  await showStartup();
   await refreshDevices();
   await listen("muted", (e) => { settings.muted = e.payload; render(); });
   // A preset key was pressed.

@@ -79,7 +79,7 @@ section { padding-block: clamp(56px, 9vw, 112px) 0; }
 .intro { max-width: 40rem; display: grid; gap: 14px; margin-bottom: 32px; }
 .intro p { color: var(--soft); }
 .shot { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--card); }
-.app img { aspect-ratio: 2160 / 1640; object-fit: cover; object-position: top; }
+.app img { aspect-ratio: 2160 / 1820; object-fit: cover; object-position: top; }
 .panel img { border-radius: 10px; }
 
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 32px 56px; align-items: center; }
@@ -88,7 +88,22 @@ section { padding-block: clamp(56px, 9vw, 112px) 0; }
 .filters div { display: grid; grid-template-columns: 8.5rem 1fr; gap: 12px; font-size: .97rem; }
 .filters dt { font-weight: 600; }
 .filters dd { color: var(--soft); }
-.pairShots { display: grid; grid-template-columns: minmax(0, 688fr) minmax(0, 337fr); gap: 16px; align-items: start; }
+.pairShots { display: grid; grid-template-columns: minmax(0, 1520fr) minmax(0, 1422fr); gap: 16px; align-items: start; }
+
+.ram { display: grid; gap: 12px; margin-bottom: 36px; }
+.ram figcaption { font-weight: 600; }
+.ram div { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 7.5rem; align-items: center; gap: 16px; }
+.ram span { color: var(--soft); }
+.ram i { display: block; height: 30px; width: var(--w); border-radius: 7px; background: #4a545c; transform-origin: 0 50%; }
+.ram b { font: 700 1.15rem/1 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ram .mine i { background: var(--clean); }
+.ram .mine b { color: var(--clean); }
+.versus { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.versus th, .versus td { padding: 13px 16px 13px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; font-weight: 400; overflow-wrap: break-word; }
+.versus tbody th, .versus td:last-child { color: var(--soft); }
+.versus thead th { font-weight: 650; color: var(--text); }
+.versus thead th:nth-child(2) { color: var(--clean); }
+.source { margin-top: 18px; max-width: 48rem; color: var(--soft); font-size: .88rem; }
 
 .news { list-style: none; border-top: 1px solid var(--line); }
 .news li { padding-block: 16px; border-bottom: 1px solid var(--line); font-size: 1.08rem; overflow-wrap: anywhere; }
@@ -129,9 +144,13 @@ details p { color: var(--soft); max-width: 44rem; padding: 0 0 20px 1.1rem; }
   .by { padding-left: 12px; font-size: .7rem; }
   .by b { font-size: 1.1rem; }
   .filters div { grid-template-columns: 1fr; gap: 0; }
+  .ram div { grid-template-columns: 5.2rem minmax(0, 1fr) 6.4rem; gap: 10px; }
+  .ram b { font-size: 1rem; }
+  .versus { font-size: .9rem; }
+  .versus th, .versus td { padding-right: 10px; }
   .controls { padding: 14px; }
   .app { margin-inline: -10px; }
-  .app img { aspect-ratio: 2160 / 1640; }
+  .app img { aspect-ratio: 2160 / 1820; }
 }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
 
@@ -169,6 +188,9 @@ main { overflow-x: clip; }
   .motion .filters div { transition: opacity .6s, translate .8s var(--out); transition-delay: calc(var(--i) * 60ms); }
   .motion .filters:not(.in) div { opacity: 0; translate: -20px 0; }
 
+  .motion .ram i { transition: transform 1.3s var(--out) .15s; }
+  .motion .ram:not(.in) i { transform: scaleX(0); }
+
   .motion .news li { transition: opacity .6s, translate .8s var(--out); transition-delay: calc(var(--i, 0) * 70ms); }
   .motion .news:not(.in) li { opacity: 0; translate: 24px 0; }
 
@@ -191,6 +213,7 @@ main { overflow-x: clip; }
   <a class="by" href="#red-jo">Crafted by <b>RED-JO</b></a>
   <nav aria-label="Page">
     <a href="#features">Features</a>
+    <a href="#compare">Compare</a>
     <a href="#new">What's new</a>
     <a href="#setup">Setup</a>
     <a href="https://github.com/yudxtr/VoiceClear">GitHub</a>
@@ -203,7 +226,7 @@ main { overflow-x: clip; }
     <div>
       <p class="lede">Join your meetings, calls and games freely. VoiceClear cleans your mic with AI, shapes your voice, and works as a virtual mic in Zoom, Teams, Discord, OBS or any other app.</p>
       <a class="button" data-download href="https://github.com/yudxtr/VoiceClear/releases/latest">Download for Windows</a>
-      <small><span id="version">Version 1.0.0, 14 MB.</span> Free and open source.</small>
+      <small><span id="version">Version 1.1.0, 14 MB.</span> Free and open source.</small>
     </div>
   </div>
 
@@ -234,7 +257,7 @@ main { overflow-x: clip; }
       <h2>Pick a voice and start talking</h2>
       <p>Seventeen presets cover most mics, rooms and moods. Deep voice adds chest while keeping your real pitch, so you still sound like you. Laptop mic fix fills out thin built-in mics. Monster, Alien and Stadium are just for fun. Save your own, and share them with friends as a file.</p>
     </div>
-    <figure class="shot app"><img src="media/app.png" width="2160" height="2300" alt="The VoiceClear window: microphone and virtual mic levels, 21 dB of noise removed, and seventeen voice presets with Deep voice selected"></figure>
+    <figure class="shot app"><img src="media/app.png" width="2160" height="1820" alt="The Voices page of VoiceClear: seventeen voice presets with Deep voice selected, and eleven voice effects"></figure>
   </section>
 
   <section class="wrap">
@@ -242,7 +265,7 @@ main { overflow-x: clip; }
       <h2>Tuned to you in ten seconds</h2>
       <p>Read a few sentences aloud. VoiceClear measures your pitch, tone, loudness and background noise, tells you what it found, and saves presets made for your voice and your mic. Then play the recording back and compare them before anyone else hears you.</p>
     </div>
-    <figure class="panel"><img src="media/tune.png" width="2080" height="419" loading="lazy" alt="Tune and compare, showing findings such as: your mic misses the low part of your voice, so I rebuilt it"></figure>
+    <figure class="panel"><img src="media/tune.png" width="2080" height="431" loading="lazy" alt="Tune and compare, showing findings such as: your mic misses the low part of your voice, so I rebuilt it"></figure>
   </section>
 
   <section class="wrap">
@@ -251,8 +274,8 @@ main { overflow-x: clip; }
       <p>Drop in MP3, WAV, OGG, FLAC or M4A files and play them into your mic. Give keys to your sounds, your presets, mute and push-to-talk. One press turns you into a monster, and the next turns you back. A small sign on the screen shows when you are muted.</p>
     </div>
     <div class="pairShots">
-      <figure class="panel"><img src="media/soundboard.png" width="1377" height="991" loading="lazy" alt="Soundboard with four sounds, each with its own hotkey and volume, above the echo removal and automatic volume switches"></figure>
-      <figure class="panel"><img src="media/hotkeys.png" width="675" height="991" loading="lazy" alt="Hotkeys: F9 to mute, Mouse 4 to talk, a mute sign shown at the top right when muted, and a Start with Windows switch"></figure>
+      <figure class="panel"><img src="media/soundboard.png" width="1520" height="643" loading="lazy" alt="Soundboard with four sounds, each with its own hotkey and volume"></figure>
+      <figure class="panel"><img src="media/hotkeys.png" width="1026" height="464" loading="lazy" alt="Hotkeys: F9 to mute, Mouse 4 to talk, and a push-to-talk switch"></figure>
     </div>
   </section>
 
@@ -276,31 +299,53 @@ main { overflow-x: clip; }
         <div><dt>Effects</dt><dd>Pitch, robot, radio, hall, alien, child, monster, telephone and stadium</dd></div>
       </dl>
     </div>
-    <figure class="panel"><img src="media/filters.png" width="1377" height="647" loading="lazy" alt="Equalizer with seven draggable bands over a live view of the voice"></figure>
+    <figure class="panel"><img src="media/filters.png" width="2080" height="654" loading="lazy" alt="Equalizer with seven draggable bands over a live view of the voice"></figure>
   </section>
 
   <section class="wrap">
     <div class="intro">
       <h2>Private, and light enough to forget</h2>
-      <p>The AI runs on your own PC. Your voice is never uploaded or saved to disk. Close the window and VoiceClear keeps working from the tray, using about 16 MB of memory. It looks for new versions on GitHub, which you can turn off, and installs them in one click.</p>
+      <p>The AI runs on your own PC. Your voice is never uploaded or saved to disk. Close the window and VoiceClear keeps working from the tray, using about 20 MB of memory. It looks for new versions on GitHub, which you can turn off, and installs them in one click.</p>
     </div>
+  </section>
+
+  <section class="wrap" id="compare">
+    <div class="intro">
+      <h2>VoiceClear next to SteelSeries Sonar</h2>
+      <p>Both are free and both clean your mic with AI. Sonar also mixes your game, chat and music. VoiceClear does one job, your voice, and stays small while doing it.</p>
+    </div>
+    <figure class="ram" aria-label="Memory used in the tray: VoiceClear about 20 MB, SteelSeries GG with Sonar 275 MB">
+      <figcaption>Memory used in the tray</figcaption>
+      <div class="mine"><span>VoiceClear</span><i style="--w: 7.3%"></i><b>about 20 MB</b></div>
+      <div><span>Sonar</span><i style="--w: 100%"></i><b>275 MB</b></div>
+    </figure>
+    <table class="versus">
+      <thead><tr><td></td><th scope="col">VoiceClear</th><th scope="col">SteelSeries Sonar</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Memory in the tray</th><td>About 20 MB</td><td>275 MB</td></tr>
+        <tr><th scope="row">Memory with the window open</th><td>About 135 MB</td><td>881 MB</td></tr>
+        <tr><th scope="row">Space on disk</th><td>37 MB</td><td>1,338 MB</td></tr>
+        <tr><th scope="row">Account</th><td>Not needed</td><td><a href="https://www.streamtechreviews.com/blog/sonar">SteelSeries account needed</a></td></tr>
+        <tr><th scope="row">AI noise removal for your mic</th><td>Yes</td><td>Yes</td></tr>
+        <tr><th scope="row">Mic equalizer</th><td>7 bands</td><td>10 bands</td></tr>
+        <tr><th scope="row">Game, chat and music mixer</th><td>No</td><td>Yes</td></tr>
+        <tr><th scope="row">Virtual mic</th><td>Free VB-CABLE, installed separately</td><td>Included</td></tr>
+        <tr><th scope="row">Source code</th><td>Open, MIT License</td><td>Closed</td></tr>
+        <tr><th scope="row">Price</th><td>Free</td><td>Free</td></tr>
+      </tbody>
+    </table>
+    <p class="source">Sonar runs inside SteelSeries GG. Its memory and disk figures are for GG 123 on Windows 11, <a href="https://github.com/kilorito2/rust-sonar">measured by Rust Sonar</a>, a project that makes a competing app. VoiceClear's figures are our own, for version 1.1.0 on a different Windows 11 PC. Both count private memory. This compares size and features, not sound quality, which we have not tested side by side. VoiceClear is not connected to SteelSeries.</p>
   </section>
 
   <!-- The script below replaces this with the newest GitHub release. What is written here only shows if GitHub cannot be reached. -->
   <section class="wrap split" id="new">
     <div class="intro">
-      <h2>What's new in <span id="newVersion">1.0.0</span></h2>
+      <h2>What's new in <span id="newVersion">1.1.0</span></h2>
       <p><span id="newDate"></span> <a id="newLink" href="https://github.com/yudxtr/VoiceClear/releases">See all versions</a></p>
     </div>
     <ul class="news" id="news">
-      <li>Updates install in one click</li>
-      <li>Echo removal, for calls through speakers</li>
-      <li>Automatic volume keeps you equally loud when you move</li>
-      <li>Five new voices: Monster, Child, Alien, Telephone and Stadium</li>
-      <li>A key for each preset</li>
-      <li>Share presets with friends as a file</li>
-      <li>A mute sign on the screen</li>
-      <li>A bolder RED-JO look</li>
+      <li>Starts by itself with Windows, using your last settings</li>
+      <li>Choose whether the window opens too, or VoiceClear waits in the tray</li>
     </ul>
   </section>
 
@@ -503,7 +548,7 @@ const watcher = new IntersectionObserver((entries) => {
     if (e.target === canvas) { seen = true; wake(); } else e.target.classList.add("in");
   }
 }, { threshold: .25 });
-for (const el of [canvas, ...document.querySelectorAll(".panel, .filters, .news, .steps li")]) watcher.observe(el);
+for (const el of [canvas, ...document.querySelectorAll(".panel, .filters, .ram, .news, .steps li")]) watcher.observe(el);
 
 // The signature: a voice wave whose bars form the name. Bars near the pointer speak up.
 const sign = $("sign"), pen = sign.getContext("2d");

@@ -449,7 +449,18 @@ fn main() {
         .manage(update::Updates::default())
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("settings.json");
+            let first_run = !file.exists();
             let settings = read_settings(&file);
+            if first_run && !cfg!(debug_assertions) {
+                // Ready after the next restart too. Only once, so switching it off is respected.
+                match write_settings(&file, &settings) {
+                    Ok(()) => {
+                        let _ = startup::set(&app.package_info().name, true);
+                    }
+                    Err(e) => log::warn!("could not save settings: {e:#}"),
+                }
+            }
+            let in_tray = std::env::args().any(|a| a == "--tray") && !settings.show_at_startup;
             app.manage(App {
                 engine: Engine::start(settings.clone()),
                 before_key: Mutex::new(None),
@@ -460,8 +471,7 @@ fn main() {
                 opening: AtomicBool::new(false),
             });
             build_tray(app)?;
-            // Started by Windows: stay in the tray.
-            if !std::env::args().any(|a| a == "--tray") {
+            if !in_tray {
                 show_window(app.handle());
             }
             let handle = app.handle().clone();
@@ -544,7 +554,7 @@ mod tests {
         let old = r#"{"enabled":true,"muted":false,"pushToTalk":true,"muteKey":{"code":120,"ctrl":false,"alt":false,"shift":false,"label":"F9"},"inputDevice":"Mic","noise":{"enabled":true,"strength":60.0},"effect":{"kind":"hall","amount":20.0}}"#;
         let s: Settings = serde_json::from_str(old).unwrap();
         assert_eq!((s.noise.strength, s.input_device.as_deref()), (60.0, Some("Mic")));
-        assert!(!s.echo.enabled && !s.auto_volume && s.check_updates && s.presets.is_empty());
+        assert!(!s.echo.enabled && !s.auto_volume && s.check_updates && s.show_at_startup && s.presets.is_empty());
         let again: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!(again, s);
     }
