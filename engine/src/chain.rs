@@ -148,7 +148,7 @@ impl Chain {
     pub fn process(&mut self, buf: &mut [f32], sounds: &[f32]) -> Result<FrameStats> {
         assert_eq!(buf.len(), HOP);
         // One bad sample from a driver would otherwise poison every filter's state.
-        buf.iter_mut().filter(|v| !v.is_finite()).for_each(|v| *v = 0.0);
+        buf.iter_mut().for_each(|v| *v = if v.is_finite() { v.clamp(-4.0, 4.0) } else { 0.0 });
 
         self.input_gain.apply(buf);
         let mut stats = FrameStats { input_peak: peak(buf), gate_open: true, ..Default::default() };
@@ -171,7 +171,9 @@ impl Chain {
 
         // Before everything that reacts to loudness, so distance does not change the sound.
         if self.s.auto_volume {
-            self.auto_volume.process(buf, self.s.noise.enabled);
+            let clean = self.s.noise.enabled;
+            let speech = !clean || self.denoiser.as_ref().map_or(true, Denoiser::heard_speech);
+            self.auto_volume.process(buf, clean, speech);
             stats.auto_volume_db = self.auto_volume.gain_db();
         }
         if self.s.gate.enabled {

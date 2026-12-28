@@ -61,11 +61,17 @@ fn auto_volume_never_raises_background_noise() {
     let y = run(&mut Chain::without_noise_removal(&s), &long);
     let rise = level(&y[30 * SAMPLE_RATE..]) - quiet;
     println!("noise at {quiet:.1} dB changed by {rise:+.1} dB in 40 s");
-    // With noise removal on, speech sets the level; without it, noise alone must not run away.
-    let y = run(&mut Chain::new(&bare()).unwrap(), &long[..20 * SAMPLE_RATE]);
-    println!("with noise removal: {:.1} dB", level(&y[10 * SAMPLE_RATE..]));
     assert!(rise < 5.5, "{rise}");
-    assert!(level(&y[10 * SAMPLE_RATE..]) < quiet);
+    // With noise removal on, only a voice sets the level. The recording opens with a second that
+    // the model is sure is a voice, so leave that out.
+    let noise = &speech("noise_freesound_573577.wav")[SAMPLE_RATE * 13 / 10..];
+    for loudness in [1.0, 0.05] {
+        let long: Vec<f32> = noise.iter().map(|v| v * loudness).cycle().take(20 * SAMPLE_RATE).collect();
+        let y = run(&mut Chain::new(&bare()).unwrap(), &long);
+        let (before, after) = (level(&long[10 * SAMPLE_RATE..]), level(&y[10 * SAMPLE_RATE..]));
+        println!("with noise removal: {before:.1} dB -> {after:.1} dB");
+        assert!(after < before - 10.0, "{before} -> {after}");
+    }
 }
 
 #[test]
@@ -85,4 +91,16 @@ fn fun_voices_are_as_loud_as_natural() {
         }
     }
     assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// A very quiet microphone: the voice has to survive noise removal and then become louder.
+#[test]
+fn auto_volume_raises_a_quiet_voice_after_noise_removal() {
+    let one = speech("noisy_snr0.wav");
+    let gain = 10f32.powf((-40.0 - level(&one)) / 20.0);
+    let x: Vec<f32> = one.iter().map(|v| v * gain).cycle().take(30 * SAMPLE_RATE).collect();
+    let y = run(&mut Chain::new(&bare()).unwrap(), &x);
+    let after = level(&y[20 * SAMPLE_RATE..]);
+    println!("noisy speech at -40 dB came out at {after:.1} dB");
+    assert!((after + 24.0).abs() < 3.0, "{after}");
 }

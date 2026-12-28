@@ -134,3 +134,89 @@ fn full_chain_is_safe_while_settings_change() {
         assert!(f.iter().all(|v| v.is_finite() && v.abs() <= 0.8914), "frame {i}");
     }
 }
+
+/// Loudness while speaking, in dB.
+fn speaking(x: &[f32]) -> f32 {
+    let mut p: Vec<f32> = x.chunks_exact(HOP).map(|f| f.iter().map(|v| v * v).sum::<f32>() / HOP as f32).collect();
+    p.sort_by(|a, b| b.total_cmp(a));
+    p.truncate(p.len() * 3 / 10);
+    10.0 * (p.iter().sum::<f32>() / p.len() as f32).max(1e-12).log10()
+}
+
+fn scaled(x: &[f32], db: f32) -> Vec<f32> {
+    x.iter().map(|v| v * 10f32.powf(db / 20.0)).collect()
+}
+
+/// Laptop microphones can be so quiet that the model alone takes the voice for noise.
+#[test]
+fn keeps_the_voice_of_a_quiet_microphone() {
+    let (clean, noisy) = (load("clean_freesound_33711.wav"), load("noisy_snr0.wav"));
+    for gain in [0.0, -15.0, -30.0, -40.0] {
+        let quiet = scaled(&clean, gain);
+        let change = speaking(&run(&noise_only(), &quiet)) - speaking(&quiet);
+        let (after, delay) = si_sdr(&clean, &run(&noise_only(), &scaled(&noisy, gain)));
+        println!("{gain} dB: voice changes by {change:.1} dB, SI-SDR with noise {after:.1} dB, delay {delay}");
+        assert!(change.abs() < 1.5, "{gain}: {change}");
+        assert!(after > 18.0, "{gain}: {after}");
+    }
+}
+
+#[test]
+fn quiet_noise_is_still_removed() {
+    let noise = scaled(&load("noise_freesound_573577.wav"), -35.0);
+    let change = speaking(&run(&noise_only(), &noise)[SAMPLE_RATE..]) - speaking(&noise[SAMPLE_RATE..]);
+    println!("quiet noise changes by {change:.1} dB");
+    assert!(change < -20.0);
+}
+
+#[test]
+fn follows_a_voice_that_turns_quiet_or_loud() {
+    let clean = load("clean_freesound_33711.wav");
+    let gains = [0.0, -35.0, 0.0];
+    let x: Vec<f32> = gains.iter().flat_map(|g| scaled(&clean, *g)).collect();
+    let y = run(&noise_only(), &x);
+    for (i, (a, b)) in x.chunks(clean.len()).zip(y.chunks(clean.len())).enumerate() {
+        let change = speaking(b) - speaking(a);
+        println!("part {i}: {change:.1} dB");
+        assert!(change.abs() < 2.0, "part {i}: {change}");
+    }
+}
+
+#[test]
+fn a_broken_block_does_not_take_the_voice_away() {
+    let clean = load("clean_freesound_33711.wav");
+    for bad in [f32::NAN, f32::INFINITY, 1e30, -1e18, 1000.0] {
+        let mut chain = Chain::new(&noise_only()).unwrap();
+        chain.process(&mut [bad; HOP], &[0.0; HOP]).unwrap();
+        let mut out = clean.clone();
+        for f in out.chunks_exact_mut(HOP) {
+            chain.process(f, &[0.0; HOP]).unwrap();
+        }
+        let change = speaking(&out) - speaking(&clean);
+        println!("after {bad}: {change:.1} dB");
+        assert!(change.abs() < 1.5, "{bad}: {change}");
+    }
+}
+
+#[test]
+fn rests_in_a_quiet_room_and_wakes_for_a_quiet_voice() {
+    let room = scaled(&load("noise_freesound_573577.wav")[SAMPLE_RATE * 2..], -55.0);
+    let voice = scaled(&load("clean_freesound_33711.wav"), -30.0);
+    let mut chain = Chain::new(&noise_only()).unwrap();
+    let mut go = |x: &[f32]| {
+        let (mut y, started) = (x.to_vec(), Instant::now());
+        for f in y.chunks_exact_mut(HOP) {
+            chain.process(f, &[0.0; HOP]).unwrap();
+        }
+        (y, started.elapsed().as_secs_f32() * SAMPLE_RATE as f32 / x.len() as f32)
+    };
+    let long: Vec<f32> = room.iter().copied().cycle().take(10 * SAMPLE_RATE).collect();
+    go(&long[..2 * SAMPLE_RATE]);
+    let (still, resting) = go(&long);
+    let (heard, working) = go(&voice);
+    let change = speaking(&heard) - speaking(&voice);
+    println!("load {:.1}% resting, {:.1}% working; voice after it {change:.1} dB", resting * 100.0, working * 100.0);
+    assert!(still.iter().all(|v| v.abs() < 1e-6));
+    assert!(resting < working * 0.2);
+    assert!(change.abs() < 1.5, "{change}");
+}

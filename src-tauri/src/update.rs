@@ -73,6 +73,11 @@ async fn look(app: &AppHandle) -> Result<Status, tauri_plugin_updater::Error> {
     }))
 }
 
+/// The newer version, once one was found.
+pub fn newest(app: &AppHandle) -> Option<String> {
+    lock(&app.state::<Updates>().status).version.clone()
+}
+
 #[tauri::command]
 pub fn get_update(app: AppHandle) -> Status {
     change(&app, |_| {})
@@ -144,16 +149,11 @@ pub async fn install_update(app: AppHandle, updates: State<'_, Updates>) -> Resu
 }
 
 /// Looks shortly after the start, then every six hours, unless the user turned it off.
-pub fn watch(app: &AppHandle, found: impl Fn(&AppHandle, &str)) {
+pub fn watch(app: &AppHandle) {
     std::thread::sleep(Duration::from_secs(20));
-    let mut told = String::new();
     loop {
         if app.state::<App>().engine.settings().check_updates {
-            let status = tauri::async_runtime::block_on(check(app, false));
-            if let Some(v) = status.version.filter(|v| *v != told) {
-                found(app, &v);
-                told = v;
-            }
+            tauri::async_runtime::block_on(check(app, false));
         }
         std::thread::sleep(Duration::from_secs(6 * 60 * 60));
     }

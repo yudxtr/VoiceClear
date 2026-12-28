@@ -779,13 +779,17 @@ async function tick() {
 
 // ---------------------------------------------------------------- updates
 
-let later = false;
+let later = false, updateFound = false;
 /** The features are the bullet points of the release notes. */
 const bullets = (notes) => notes.split(/\r?\n/).map((l) => l.match(/^\s*[-*+]\s+(.+)/)?.[1]).filter(Boolean).map((l) => l.replace(/\*\*|__|`/g, "")).slice(0, 10);
 function renderUpdate(u) {
   setText($("appVersion"), `VoiceClear ${u.current}`);
+  // The same button installs what it found, so nobody has to look for another one.
+  updateFound = !!u.version;
   $("checkUpdate").disabled = u.checking || u.progress !== null;
-  setText($("versionText"), u.checking ? "Looking for updates…" : u.version ? `Version ${u.version} is out.` : u.error ? `${u.error}.` : u.checked ? "This is the newest version." : "");
+  $("checkUpdate").classList.toggle("main", updateFound);
+  setText($("checkUpdate"), u.version ? `Update to ${u.version}` : "Check for updates");
+  setText($("versionText"), u.checking ? "Looking for updates…" : u.progress !== null ? (u.progress < 1 ? `Downloading, ${Math.round(u.progress * 100)}%. The app restarts by itself.` : "Installing. The app restarts in a moment.") : u.version && !u.error ? `Version ${u.version} is out. It installs in a few seconds and restarts the app.` : u.error ? `${u.error}.` : u.checked ? "This is the newest version." : "");
   $("update").hidden = !u.version || (later && u.progress === null);
   if (!u.version) return;
   $("updateTitle").textContent = `VoiceClear ${u.version} is ready`;
@@ -798,7 +802,7 @@ function renderUpdate(u) {
   $("updateBar").hidden = !busy;
   $("updateBar").firstElementChild.style.transform = `scaleX(${u.progress ?? 0})`;
 }
-$("checkUpdate").onclick = () => { later = false; invoke("check_update").catch(console.error); };
+$("checkUpdate").onclick = () => { later = false; invoke(updateFound ? "install_update" : "check_update").catch(console.error); };
 $("updateNow").onclick = () => invoke("install_update").catch(console.error);
 $("updateLater").onclick = () => { later = true; $("update").hidden = true; };
 $("website").onclick = () => invoke("open_help", { page: "website" }).catch(console.error);
@@ -987,8 +991,8 @@ if (!calm) $("dock").animate([{ translate: "-50% 90px", opacity: 0 }, { translat
   await showStartup();
   await refreshDevices();
   await listen("muted", (e) => { settings.muted = e.payload; render(); });
-  // A preset key was pressed.
-  await listen("settings", (e) => { if (choosing) finishKey(null); settings = e.payload; drawPresets(); render(); drawSounds(); });
+  // A preset key was pressed, or something was chosen in the tray menu.
+  await listen("settings", (e) => { if (choosing) finishKey(null); settings = e.payload; drawPresets(); render(); drawSounds(); refreshDevices(); });
   await listen("update", (e) => renderUpdate(e.payload));
   await invoke("get_update");
   window.addEventListener("focus", refreshDevices);

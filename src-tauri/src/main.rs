@@ -3,6 +3,7 @@
 mod indicator;
 mod share;
 mod startup;
+mod tray;
 mod update;
 
 use std::path::{Path, PathBuf};
@@ -12,8 +13,6 @@ use std::time::{Duration, Instant, SystemTime};
 
 use tauri::ipc::{InvokeBody, Request};
 use indicator::Sign;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State};
 use tauri::{WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
@@ -248,6 +247,13 @@ fn choose_preset(app: &AppHandle, name: &str) {
     let _ = app.emit("settings", s);
 }
 
+/// Chooses a preset, and leaves it alone if it is on already.
+fn use_preset(app: &AppHandle, name: &str) {
+    if app.state::<App>().engine.settings().preset != name {
+        choose_preset(app, name);
+    }
+}
+
 /// What the sign on the screen should show.
 fn wanted_sign(s: &Settings, talking: bool) -> Option<(Sign, voiceclear_engine::settings::Corner)> {
     let sign = match (s.muted, s.push_to_talk && !talking) {
@@ -388,56 +394,6 @@ fn window_closing(window: &Window) {
     }
 }
 
-fn build_tray(app: &tauri::App) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open VoiceClear", true, None::<&str>)?;
-    let mute = MenuItem::with_id(app, "mute", "Mute / unmute", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let line = PredefinedMenuItem::separator(app)?;
-    let menu = Menu::with_items(app, &[&open, &mute, &line, &quit])?;
-    let mut tray = TrayIconBuilder::new()
-        .tooltip("VoiceClear, crafted by RED-JO")
-        .menu(&menu)
-        .show_menu_on_left_click(false)
-        .on_menu_event(|app, e| match e.id.as_ref() {
-            "open" | "update" => show_window(app),
-            "mute" => toggle_mute(app),
-            "quit" => app.exit(0),
-            _ => {}
-        })
-        .on_tray_icon_event(|tray, e| {
-            if let TrayIconEvent::Click {
-                button: MouseButton::Left,
-                button_state: MouseButtonState::Up,
-                ..
-            } = e
-            {
-                show_window(tray.app_handle());
-            }
-        });
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
-    app.manage(TrayMenu(menu));
-    Ok(())
-}
-
-struct TrayMenu(Menu<tauri::Wry>);
-
-/// Mentions a new version in the tray, for when the window is closed.
-fn tell_about_update(app: &AppHandle, version: &str) {
-    let menu = &app.state::<TrayMenu>().0;
-    let text = format!("Update to VoiceClear {version}…");
-    match menu.get("update") {
-        Some(item) => {
-            let _ = item.as_menuitem().map(|i| i.set_text(text));
-        }
-        None => {
-            let _ = MenuItem::with_id(app, "update", text, true, None::<&str>).and_then(|i| menu.prepend(&i));
-        }
-    }
-}
-
 fn main() {
     env_logger::Builder::new().filter_level(log::LevelFilter::Warn).init();
 
@@ -470,7 +426,7 @@ fn main() {
                 place: Mutex::new(None),
                 opening: AtomicBool::new(false),
             });
-            build_tray(app)?;
+            tray::build(app)?;
             if !in_tray {
                 show_window(app.handle());
             }
@@ -478,7 +434,10 @@ fn main() {
             std::thread::spawn(move || watch_hotkeys(&handle));
 
             let handle = app.handle().clone();
-            std::thread::spawn(move || update::watch(&handle, tell_about_update));
+            std::thread::spawn(move || update::watch(&handle));
+
+            let handle = app.handle().clone();
+            std::thread::spawn(move || tray::watch(&handle));
 
             // Dragging a slider changes settings many times a second, so save on a timer.
             let handle = app.handle().clone();

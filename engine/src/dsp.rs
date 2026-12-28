@@ -497,13 +497,14 @@ impl AutoVolume {
         self.gain_db
     }
 
-    /// Expects one 10 ms frame at a time. `clean` means noise has been removed from it.
-    pub fn process(&mut self, buf: &mut [f32], clean: bool) {
+    /// Expects one 10 ms frame at a time. `clean` means noise has been removed from it, and
+    /// `speech` that it may be a voice; anything else leaves the volume alone.
+    pub fn process(&mut self, buf: &mut [f32], clean: bool, speech: bool) {
         let most = if clean { Self::MOST } else { Self::MOST_NOISY };
         let now = 10.0 * (buf.iter().map(|v| v * v).sum::<f32>() / buf.len() as f32).max(1e-10).log10();
         // The background is the quietest it has been lately; it may creep up by 2 dB a second.
         self.floor = now.min(self.floor + 0.02).max(-90.0);
-        if now > -62.0 && now > self.floor + 10.0 {
+        if speech && now > -62.0 && now > self.floor + 10.0 {
             if now > self.speech - 20.0 {
                 // Average the energy, as loud syllables decide how loud someone seems.
                 let (a, b) = (10f32.powf(self.speech / 10.0), 10f32.powf(now / 10.0));

@@ -29,6 +29,8 @@ Everything runs on your PC. Your voice is never uploaded or saved to disk.
 - **Hotkeys** for mute, push-to-talk, each sound and each preset, which also work inside games
 - **Mute sign**: a small sign on the screen shows when you are muted
 - **Starts with Windows** with your last settings, with the window open or just in the tray
+- **Quick changes from the tray**: right-click the icon near the clock for your most used voices,
+  the AI noise removal strength, your microphone and mute
 - **Updates in one click**, only accepted when signed by the maker
 - **Light in the tray**: about 20 MB of RAM with the window closed
 
