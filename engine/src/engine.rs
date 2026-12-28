@@ -9,19 +9,21 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Sender};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread::{self, JoinHandle, Thread};
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{Device, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
+use cpal::{Device, FromSample, SampleFormat, SizedSample, Stream, StreamInstant, SupportedStreamConfig};
+use cpal::{InputCallbackInfo, StreamConfig};
 use realfft::RealFftPlanner;
 use rtrb::{Consumer, Producer, RingBuffer};
 use serde::Serialize;
 
 use crate::chain::{Chain, FrameStats};
 use crate::dsp::{db_to_gain, gain_to_db};
+use crate::echo::{Aligner, EchoCanceller, Stamp};
 use crate::resample::Resampler;
 use crate::settings::Settings;
 use crate::{HOP, SAMPLE_RATE};
@@ -53,6 +55,12 @@ pub struct Snapshot {
     pub noise_cut_db: f32,
     pub compression_db: f32,
     pub gate_open: bool,
+    /// What the automatic volume adds, in dB.
+    pub auto_volume_db: f32,
+    /// How much echo is being taken away, in dB.
+    pub echo_cut_db: f32,
+    /// Why echo removal is not working, if it is on but cannot.
+    pub echo_problem: Option<String>,
     /// Share of real time the DSP thread is busy, 0..=1.
     pub load: f32,
     pub latency_ms: f32,
@@ -105,6 +113,8 @@ struct Meters {
     noise_cut: AtomicF32,
     compression: AtomicF32,
     gate_open: AtomicBool,
+    auto_volume: AtomicF32,
+    echo_cut: AtomicF32,
     load: AtomicF32,
     latency_ms: AtomicF32,
     dropouts: AtomicU32,
@@ -155,6 +165,7 @@ struct Shared {
     changed: Condvar,
     quit: AtomicBool,
     status: Mutex<Status>,
+    echo_problem: Mutex<Option<String>>,
     meters: Meters,
     recent: Mutex<Vec<f32>>,
 }
@@ -177,6 +188,7 @@ impl Engine {
             changed: Condvar::new(),
             quit: AtomicBool::new(false),
             status: Mutex::new(Status::Starting),
+            echo_problem: Mutex::new(None),
             meters: Meters::default(),
             recent: Mutex::new(vec![0.0; FFT]),
         });
@@ -316,6 +328,9 @@ impl Engine {
             noise_cut_db: if live { m.noise_cut.get() } else { 0.0 },
             compression_db: if live { m.compression.get() } else { 0.0 },
             gate_open: live && m.gate_open.load(Relaxed),
+            auto_volume_db: if live { m.auto_volume.get() } else { 0.0 },
+            echo_cut_db: if live { m.echo_cut.get() } else { 0.0 },
+            echo_problem: if live { lock(&self.shared.echo_problem).clone() } else { None },
             load: if live { m.load.get() } else { 0.0 },
             latency_ms: if live { m.latency_ms.get() } else { 0.0 },
             dropouts: m.dropouts.load(Relaxed),
@@ -401,7 +416,7 @@ pub fn list_devices() -> Result<Devices> {
 // ------------------------------------------------------------ supervision
 
 /// The settings that require devices to be reopened when they change.
-type DeviceKey = (bool, Option<String>, Option<String>, bool, Option<Option<String>>);
+type DeviceKey = (bool, Option<String>, Option<String>, bool, Option<Option<String>>, Option<Option<String>>);
 
 fn device_key(s: &Settings, studio: &Studio) -> DeviceKey {
     (
@@ -410,11 +425,16 @@ fn device_key(s: &Settings, studio: &Studio) -> DeviceKey {
         s.output_device.clone(),
         s.monitor.enabled,
         needs_headphones(s, studio).then(|| s.monitor.device.clone()),
+        s.echo.enabled.then(|| s.echo.device.clone()),
     )
 }
 
 fn needs_headphones(s: &Settings, studio: &Studio) -> bool {
     s.monitor.enabled || studio.wants_headphones.load(Relaxed) || (s.hear_sounds && !s.sounds.is_empty())
+}
+
+fn default_output_name() -> Option<String> {
+    cpal::default_host().default_output_device().and_then(|d| d.name().ok())
 }
 
 fn supervise(shared: &Arc<Shared>) {
@@ -444,6 +464,7 @@ fn supervise(shared: &Arc<Shared>) {
             };
             match opened {
                 Ok(s) => {
+                    *lock(&shared.echo_problem) = s.echo_problem.clone();
                     session = Some(s);
                     set_status(Status::Running);
                 }
@@ -456,6 +477,10 @@ fn supervise(shared: &Arc<Shared>) {
         }
 
         let opened = Instant::now();
+        // Echo removal has to listen to the speakers in use, so follow Windows when they change.
+        let follow = (session.is_some() && settings.echo.enabled && settings.echo.device.is_none())
+            .then(default_output_name);
+        let mut looked = Instant::now();
         loop {
             let guard = lock(&shared.settings);
             let (guard, _) = shared
@@ -471,6 +496,12 @@ fn supervise(shared: &Arc<Shared>) {
                 drop(session.take());
                 set_status(Status::Error(why));
                 failed = true;
+            }
+            if let Some(name) = follow.as_ref().filter(|_| looked.elapsed() > Duration::from_secs(3)) {
+                looked = Instant::now();
+                if default_output_name() != *name {
+                    break;
+                }
             }
             if failed && opened.elapsed() > Duration::from_secs(2) {
                 break;
@@ -530,6 +561,7 @@ struct Session {
     stop: Arc<AtomicBool>,
     fault: Arc<Mutex<Option<String>>>,
     dsp: Thread,
+    echo_problem: Option<String>,
 }
 
 fn find(host: &cpal::Host, usable: fn(&Device) -> bool, name: &str, role: &str) -> Result<Device> {
@@ -579,7 +611,7 @@ impl Session {
             None
         };
         let dsp = worker.thread.thread().clone();
-        let mut session = Self { _streams: Vec::new(), stop, fault, dsp };
+        let mut session = Self { _streams: Vec::new(), stop, fault, dsp, echo_problem: None };
 
         let (stream, sink) = open_output(&output, &session.fault)
             .with_context(|| format!("Could not open output \"{out_name}\""))?;
@@ -594,11 +626,28 @@ impl Session {
             }
             None => None,
         };
-        let (stream, mic, rate) =
-            open_input(&input, session.dsp.clone(), &session.fault).context("Could not open microphone")?;
+        // Echo removal must never stop the voice itself either.
+        let clock = Clock::default();
+        let speakers = s.echo.enabled.then(|| open_speakers(&host, s, out_name, &clock, &session.fault));
+        let speakers = match speakers {
+            Some(Ok((stream, capture))) => {
+                session._streams.push(stream);
+                Some(capture)
+            }
+            Some(Err(e)) => {
+                log::warn!("continuing without echo removal: {e:#}");
+                session.echo_problem = Some(format!("{e:#}"));
+                None
+            }
+            None => None,
+        };
+        let config = input.default_input_config().context("Could not open microphone")?;
+        let stamped = speakers.is_some().then_some(&clock);
+        let (stream, mic) = open_input(&input, config, "Microphone", Some(session.dsp.clone()), stamped, &session.fault)
+            .context("Could not open microphone")?;
         session._streams.push(stream);
 
-        let io = Io { mic, rate, output: sink, monitor };
+        let io = Io { mic, speakers, output: sink, monitor };
         let job = Job { io, stop: session.stop.clone(), fault: session.fault.clone() };
         worker.jobs.send(job).ok().context("The audio thread stopped")?;
         for s in &session._streams {
@@ -621,8 +670,9 @@ impl Drop for Session {
 }
 
 struct Io {
-    mic: Consumer<f32>,
-    rate: u32,
+    mic: Capture,
+    /// What the speakers play, for echo removal.
+    speakers: Option<Capture>,
     output: Sink,
     monitor: Option<Sink>,
 }
@@ -638,20 +688,76 @@ fn on_error(fault: &Arc<Mutex<Option<String>>>, what: &'static str) -> impl FnMu
     }
 }
 
+/// Sound arriving from a device.
+struct Capture {
+    samples: Consumer<f32>,
+    /// When each group of samples was recorded and how long it is. Only filled if a [`Clock`]
+    /// was given, and always after the samples themselves.
+    stamps: Consumer<(Stamp, usize)>,
+    rate: u32,
+}
+
+/// Seconds since the first stamp of a session, on the clock that all devices share.
+#[derive(Clone, Default)]
+struct Clock(Arc<OnceLock<StreamInstant>>);
+
+impl Clock {
+    fn seconds(&self, t: StreamInstant) -> f64 {
+        let base = self.0.get_or_init(|| t);
+        match t.duration_since(base) {
+            Some(d) => d.as_secs_f64(),
+            None => -base.duration_since(&t).unwrap_or_default().as_secs_f64(),
+        }
+    }
+}
+
+/// Listens to what an output device plays.
+fn open_speakers(
+    host: &cpal::Host,
+    s: &Settings,
+    virtual_mic: &str,
+    clock: &Clock,
+    fault: &Arc<Mutex<Option<String>>>,
+) -> Result<(Stream, Capture)> {
+    let device = match &s.echo.device {
+        Some(n) => find(host, is_output, n, "Speakers")?,
+        None => host.default_output_device().context("No speakers found")?,
+    };
+    if device.name()? == virtual_mic {
+        // It would hear the user's own voice there, and take that away.
+        bail!("These speakers are the virtual mic itself. Pick the speakers you listen with");
+    }
+    // Windows records an output device when it is opened for input.
+    let config = device.default_output_config()?;
+    open_input(&device, config, "Speakers", None, Some(clock), fault).context("Could not listen to the speakers")
+}
+
 fn open_input(
     device: &Device,
-    dsp: Thread,
+    config: SupportedStreamConfig,
+    what: &'static str,
+    wake: Option<Thread>,
+    clock: Option<&Clock>,
     fault: &Arc<Mutex<Option<String>>>,
-) -> Result<(Stream, Consumer<f32>, u32)> {
-    let config = device.default_input_config()?;
+) -> Result<(Stream, Capture)> {
     let rate = config.sample_rate().0;
-    let (tx, rx) = RingBuffer::new(rate as usize / 2);
+    let (tx, samples) = RingBuffer::new(rate as usize / 2);
+    let (stamp_tx, stamps) = RingBuffer::new(if clock.is_some() { 256 } else { 1 });
+    let mut stamper = clock.cloned().map(|clock| (clock, stamp_tx));
+    let mut index = 0u64;
+    let stamp = move |info: &InputCallbackInfo, delivered: usize| {
+        if let Some((clock, tx)) = &mut stamper {
+            let _ = tx.push((Stamp { index, at: clock.seconds(info.timestamp().capture) }, delivered));
+        }
+        index += delivered as u64;
+    };
 
     fn build<T: SizedSample>(
         device: &Device,
         config: &StreamConfig,
         mut tx: Producer<f32>,
-        dsp: Thread,
+        wake: Option<Thread>,
+        mut stamp: impl FnMut(&InputCallbackInfo, usize) + Send + 'static,
         err: impl FnMut(cpal::StreamError) + Send + 'static,
     ) -> Result<Stream>
     where
@@ -660,13 +766,17 @@ fn open_input(
         let ch = config.channels.max(1) as usize;
         Ok(device.build_input_stream(
             config,
-            move |data: &[T], _: &_| {
+            move |data: &[T], info: &InputCallbackInfo| {
+                let room = tx.slots();
                 for frame in data.chunks_exact(ch) {
                     let sum: f32 = frame.iter().map(|s| s.to_sample::<f32>()).sum();
                     // A full queue means the DSP thread stalled; dropping is all we can do.
                     let _ = tx.push(sum / ch as f32);
                 }
-                dsp.unpark();
+                stamp(info, (data.len() / ch).min(room));
+                if let Some(t) = &wake {
+                    t.unpark();
+                }
             },
             err,
             None,
@@ -674,15 +784,59 @@ fn open_input(
     }
 
     let cfg = config.config();
-    let err = on_error(fault, "Microphone");
+    let err = on_error(fault, what);
     let stream = match config.sample_format() {
-        SampleFormat::F32 => build::<f32>(device, &cfg, tx, dsp, err),
-        SampleFormat::I16 => build::<i16>(device, &cfg, tx, dsp, err),
-        SampleFormat::I32 => build::<i32>(device, &cfg, tx, dsp, err),
-        SampleFormat::U8 => build::<u8>(device, &cfg, tx, dsp, err),
+        SampleFormat::F32 => build::<f32>(device, &cfg, tx, wake, stamp, err),
+        SampleFormat::I16 => build::<i16>(device, &cfg, tx, wake, stamp, err),
+        SampleFormat::I32 => build::<i32>(device, &cfg, tx, wake, stamp, err),
+        SampleFormat::U8 => build::<u8>(device, &cfg, tx, wake, stamp, err),
         f => bail!("unsupported sample format {f}"),
     }?;
-    Ok((stream, rx, rate))
+    Ok((stream, Capture { samples, stamps, rate }))
+}
+
+/// Echo removal for one session.
+struct EchoRemoval {
+    speakers: Capture,
+    aligner: Aligner,
+    canceller: EchoCanceller,
+    scratch: Vec<f32>,
+    /// Frames since the last debug message.
+    quiet: u32,
+}
+
+impl EchoRemoval {
+    fn new(speakers: Capture, mic_rate: u32) -> Self {
+        let aligner = Aligner::new(mic_rate, speakers.rate);
+        let scratch = Vec::with_capacity(speakers.rate as usize / 2);
+        Self { speakers, aligner, canceller: EchoCanceller::new(), scratch, quiet: 0 }
+    }
+
+    /// Collects everything both devices delivered since the last call.
+    fn collect(&mut self, mic: &mut Consumer<(Stamp, usize)>) {
+        while let Ok((s, _)) = mic.pop() {
+            self.aligner.mic_stamp(s);
+        }
+        while let Ok((stamp, len)) = self.speakers.stamps.pop() {
+            self.scratch.clear();
+            self.scratch.extend((0..len).map_while(|_| self.speakers.samples.pop().ok()));
+            self.aligner.far(stamp, &self.scratch);
+        }
+    }
+
+    /// `index` counts the 48 kHz microphone samples before this frame.
+    fn process(&mut self, index: u64, frame: &mut [f32; HOP]) {
+        let mut far = [0.0f32; HOP];
+        if self.aligner.read(index, &mut far) {
+            self.canceller.relearn();
+        }
+        self.canceller.process(frame, &far);
+        self.quiet += 1;
+        if self.quiet == 100 {
+            self.quiet = 0;
+            log::debug!("echo: {:.1} ms spare, cut {:.1} dB", self.aligner.spare() * 1000.0, self.canceller.cut_db());
+        }
+    }
 }
 
 /// State shared between a [`Sink`] and its device callback.
@@ -842,8 +996,11 @@ fn run_dsp(shared: &Shared, stop: &AtomicBool, chain: &mut Chain, mut io: Io) ->
     // Frames to stay silent after a preview, until it has left the filters.
     let mut settle = 0;
     let studio = &shared.studio;
-    let mut resampler = Resampler::new(io.rate, SAMPLE_RATE as u32);
-    let mut raw = Vec::with_capacity(io.rate as usize / 2);
+    let mut echo = io.speakers.take().map(|s| EchoRemoval::new(s, io.mic.rate));
+    // 48 kHz microphone samples handled so far.
+    let mut index = 0u64;
+    let mut resampler = Resampler::new(io.mic.rate, SAMPLE_RATE as u32);
+    let mut raw = Vec::with_capacity(io.mic.rate as usize / 2);
     let mut pending: Vec<f32> = Vec::with_capacity(SAMPLE_RATE);
     let mut frame = [0.0f32; HOP];
     let meters = &shared.meters;
@@ -851,7 +1008,7 @@ fn run_dsp(shared: &Shared, stop: &AtomicBool, chain: &mut Chain, mut io: Io) ->
 
     while !stop.load(Relaxed) {
         raw.clear();
-        while let Ok(v) = io.mic.pop() {
+        while let Ok(v) = io.mic.samples.pop() {
             raw.push(v);
         }
         resampler.process(&raw, &mut pending);
@@ -861,6 +1018,7 @@ fn run_dsp(shared: &Shared, stop: &AtomicBool, chain: &mut Chain, mut io: Io) ->
         }
         if pending.len() > max_backlog {
             // Never let delay build up in a live conversation.
+            index += (pending.len() - HOP * 2) as u64;
             pending.drain(..pending.len() - HOP * 2);
             if opened.elapsed() > Duration::from_secs(1) {
                 meters.dropouts.fetch_add(1, Relaxed);
@@ -882,11 +1040,19 @@ fn run_dsp(shared: &Shared, stop: &AtomicBool, chain: &mut Chain, mut io: Io) ->
             }
         }
 
+        if let Some(e) = &mut echo {
+            e.collect(&mut io.mic.stamps);
+        }
         let mut used = 0;
         while pending.len() - used >= HOP {
             let started = Instant::now();
             frame.copy_from_slice(&pending[used..used + HOP]);
             used += HOP;
+            if let Some(e) = &mut echo {
+                e.process(index, &mut frame);
+                meters.echo_cut.set(e.canceller.cut_db());
+            }
+            index += HOP as u64;
             if studio.recording.load(Relaxed) {
                 let mut clip = lock(&studio.clip);
                 clip.extend_from_slice(&frame);
@@ -934,6 +1100,7 @@ fn run_dsp(shared: &Shared, stop: &AtomicBool, chain: &mut Chain, mut io: Io) ->
         pending.drain(..used);
         // Capture period + frame + model look-ahead + output queue.
         let model = if lock_enabled(shared) { 30.0 } else { 0.0 };
+        let model = if echo.is_some() { model + 10.0 } else { model };
         meters.latency_ms.set(10.0 + 10.0 + model + io.output.latency_ms());
     }
     Ok(())
@@ -961,6 +1128,7 @@ fn publish(shared: &Shared, stats: &FrameStats, frame: &[f32]) {
     m.output.raise(stats.output_peak);
     m.noise_cut.set(stats.noise_cut_db);
     m.compression.set(stats.compression_db);
+    m.auto_volume.set(stats.auto_volume_db);
     m.gate_open.store(stats.gate_open, Relaxed);
     // The UI may hold this briefly; skipping one frame of a picture is harmless.
     if let Ok(mut r) = shared.recent.try_lock() {

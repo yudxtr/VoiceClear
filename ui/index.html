@@ -8,7 +8,11 @@
 </head>
 <body>
 <header>
-  <div class="brand"><h1>VoiceClear</h1><p>Crafted by <b>RED-JO</b></p></div>
+  <div class="brand">
+    <svg viewBox="0 0 256 256" aria-hidden="true"><rect width="256" height="256" rx="58"/><path d="M52 103v51M90 67v123M128 44v168M167 83v91M205 110v36"/></svg>
+    <h1>VoiceClear</h1>
+    <p>crafted by <b>RED-JO</b></p>
+  </div>
   <p id="status" role="status"><i></i><span>Starting</span></p>
   <div class="spacer"></div>
   <button id="mute" aria-pressed="false">Mute</button>
@@ -16,6 +20,17 @@
 </header>
 
 <main>
+  <section id="update" class="notice good" aria-labelledby="updateTitle" hidden>
+    <div>
+      <h2 id="updateTitle"></h2>
+      <ul id="updateNotes"></ul>
+      <p id="updateText" class="hint" role="status"></p>
+      <div class="bar" id="updateBar" hidden><i></i></div>
+    </div>
+    <button id="updateLater" class="quiet">Later</button>
+    <button id="updateNow" class="main">Update now</button>
+  </section>
+
   <div id="notice" class="notice" hidden>
     <p></p>
     <button id="noticeAction" hidden></button>
@@ -60,11 +75,16 @@
     <ul id="notes" hidden></ul>
   </section>
 
-  <section class="card" aria-labelledby="presetTitle">
+  <section class="card" id="presetCard" aria-labelledby="presetTitle">
     <div class="row"><h2 id="presetTitle">Voice presets</h2>
       <button id="deletePreset" class="quiet" hidden>Delete</button>
+      <button id="importPreset" class="quiet">Import…</button>
+      <button id="sharePreset" class="quiet">Share…</button>
+      <input type="file" id="presetFile" accept=".voiceclear" hidden>
       <button id="savePreset" class="quiet">Save as…</button></div>
     <div id="presets"></div>
+    <div class="row" id="presetKeyRow"><p class="hint" id="presetKeyText"></p><span class="keySlot" id="presetKey"></span></div>
+    <p class="hint" id="presetText" role="status" hidden></p>
   </section>
 
   <div class="grid">
@@ -82,17 +102,37 @@
       </div>
     </section>
 
-    <section class="card" aria-labelledby="keysTitle">
-      <h2 id="keysTitle">Hotkeys and startup</h2>
+    <section class="card keys" aria-labelledby="keysTitle">
+      <h2 id="keysTitle">Hotkeys and mute sign</h2>
       <div class="row"><span>Mute</span><span class="keySlot" id="muteKey"></span></div>
       <div class="row"><span>Talk key</span><span class="keySlot" id="talkKey"></span></div>
       <div class="row"><label for="ptt">Push to talk</label>
         <label class="switch"><input type="checkbox" id="ptt"><span></span></label></div>
       <p class="hint">Hotkeys also work inside games. The key still reaches the game, so F-keys, the number pad and mouse side buttons work best.</p>
+      <div class="row"><label for="signShow">Mute sign on screen</label>
+        <select id="signShow" class="small"><option value="never">Never</option><option value="muted">When muted</option><option value="always">Always</option></select></div>
+      <div class="row" id="signCornerRow"><label for="signCorner">Where</label>
+        <select id="signCorner" class="small"><option value="topLeft">Top left</option><option value="topRight">Top right</option><option value="bottomLeft">Bottom left</option><option value="bottomRight">Bottom right</option></select></div>
+      <p class="hint">Stays above other windows and lets clicks through. Games in exclusive full screen hide it; borderless mode shows it.</p>
       <div class="row"><label for="startup">Start with Windows</label>
         <label class="switch"><input type="checkbox" id="startup"><span></span></label></div>
       <p class="hint" id="startupText">Opens in the tray, ready for calls.</p>
     </section>
+    <section class="card twin">
+      <div data-module="echo.enabled">
+        <div class="row"><h2>Echo removal</h2><span id="echoLamp" class="lamp">0 dB</span>
+          <label class="switch"><input type="checkbox" data-path="echo.enabled"><span></span><b class="sr">Echo removal</b></label></div>
+        <p class="hint" id="echoText"></p>
+        <label class="range" for="echoDevice">Speakers you listen with</label>
+        <select id="echoDevice"></select>
+      </div>
+      <div data-module="autoVolume">
+        <div class="row"><h2>Automatic volume</h2><span id="autoLamp" class="lamp">0 dB</span>
+          <label class="switch"><input type="checkbox" data-path="autoVolume"><span></span><b class="sr">Automatic volume</b></label></div>
+        <p class="hint">Keeps you equally loud when you lean back, turn your head or speak softly. Works best with AI noise removal on.</p>
+      </div>
+    </section>
+
     <section class="card pair">
       <div data-module="noise.enabled">
       <div class="row"><h2>AI noise removal</h2>
@@ -168,6 +208,15 @@
     </section>
 
   </div>
+
+  <section class="signature" aria-label="About">
+    <div><p>Crafted by</p><canvas id="sign" role="img" aria-label="RED-JO"></canvas></div>
+    <div class="about">
+      <p><b id="appVersion">VoiceClear</b> <span id="versionText" role="status"></span></p>
+      <div class="chips"><button id="checkUpdate">Check for updates</button><button id="website" class="quiet">Open the website</button></div>
+      <label class="check"><input type="checkbox" data-path="checkUpdates"> Look for updates automatically</label>
+    </div>
+  </section>
 </main>
 
 <footer><span id="health"></span></footer>

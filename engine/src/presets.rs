@@ -61,12 +61,17 @@ fn with_effect(mut s: Settings, kind: EffectKind, amount: f32) -> Settings {
     s
 }
 
+/// Your voice, just cleaner. Also what the app starts with.
+pub fn natural() -> Settings {
+    sound(85.0, 80.0, 0.0, Eq::default(), 0.0, comp(-24.0, 3.0, 5.0))
+}
+
 pub fn all() -> Vec<Preset> {
     let flat = || Eq::default();
     let p = |group, name, about, settings| Preset { name, group, about, settings };
     vec![
         p("Voice", "Natural", "Your voice, just cleaner",
-            sound(85.0, 80.0, 0.0, flat(), 0.0, comp(-24.0, 3.0, 5.0))),
+            natural()),
         p("Voice", "Deep voice", "More chest, same pitch",
             sound(90.0, 60.0, 80.0, eq([
                 (110.0, 3.5, 0.7), (180.0, 2.5, 0.9), (450.0, -4.0, 1.0), (1000.0, -2.5, 0.9),
@@ -116,5 +121,110 @@ pub fn all() -> Vec<Preset> {
             with_effect(gated(sound(100.0, 100.0, 0.0, flat(), 0.0, comp(-30.0, 6.0, 8.0)), -44.0), EffectKind::Radio, 60.0)),
         p("Fun", "Giant", "Pitch shifted far down",
             with_effect(sound(95.0, 60.0, 0.0, flat(), 0.0, comp(-26.0, 4.0, 6.0)), EffectKind::Deep, 60.0)),
+        p("Fun", "Monster", "Two growling voices at once",
+            with_effect(sound(95.0, 60.0, 0.0, flat(), 0.0, comp(-26.0, 4.0, 4.0)), EffectKind::Monster, 60.0)),
+        p("Fun", "Child", "Small and high",
+            with_effect(sound(95.0, 100.0, 0.0, flat(), 30.0, comp(-26.0, 4.0, 8.5)), EffectKind::Child, 55.0)),
+        p("Fun", "Alien", "Metallic and wobbly",
+            with_effect(sound(95.0, 90.0, 0.0, flat(), 0.0, comp(-26.0, 4.0, 11.5)), EffectKind::Alien, 60.0)),
+        p("Fun", "Telephone", "An old phone line",
+            with_effect(sound(95.0, 100.0, 0.0, flat(), 0.0, comp(-28.0, 5.0, 3.0)), EffectKind::Telephone, 50.0)),
+        p("Fun", "Stadium", "Announcing to a huge crowd",
+            with_effect(sound(95.0, 90.0, 0.0, flat(), 0.0, comp(-28.0, 4.0, 10.0)), EffectKind::Stadium, 60.0)),
     ]
+}
+
+/// The voice of a built-in or saved preset.
+pub fn find(s: &Settings, name: &str) -> Option<Voice> {
+    let saved = s.presets.iter().find(|p| p.name == name).map(|p| p.voice.clone());
+    saved.or_else(|| all().into_iter().find(|p| p.name == name).map(|p| p.settings.voice()))
+}
+
+/// Presets come from other people's files, so nothing in them is trusted: every number is
+/// brought into the range that the app's own controls allow.
+pub fn clean(p: SavedPreset) -> SavedPreset {
+    fn to(v: &mut f32, lo: f32, hi: f32) {
+        *v = if v.is_finite() { v.clamp(lo, hi) } else { lo };
+    }
+    let words = |s: &str, most: usize| -> String {
+        // Also drops the invisible characters that reverse text, so a name shows as it is.
+        let shown: String = s
+            .chars()
+            .map(|c| if c.is_whitespace() { ' ' } else { c })
+            .filter(|c| !c.is_control() && !matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'))
+            .collect();
+        shown.trim().chars().take(most).collect::<String>().trim().to_string()
+    };
+    let mut v = p.voice;
+    to(&mut v.noise.strength, 0.0, 100.0);
+    to(&mut v.low_cut.freq, 40.0, 250.0);
+    to(&mut v.gate.threshold_db, -80.0, -10.0);
+    to(&mut v.gate.release_ms, 40.0, 800.0);
+    to(&mut v.depth.amount, 0.0, 100.0);
+    to(&mut v.de_esser.amount, 0.0, 100.0);
+    to(&mut v.effect.amount, 0.0, 100.0);
+    to(&mut v.compressor.threshold_db, -50.0, 0.0);
+    to(&mut v.compressor.ratio, 1.0, 12.0);
+    to(&mut v.compressor.attack_ms, 1.0, 100.0);
+    to(&mut v.compressor.release_ms, 20.0, 1000.0);
+    to(&mut v.compressor.makeup_db, 0.0, 18.0);
+    v.eq.bands.truncate(12);
+    if v.eq.bands.is_empty() {
+        v.eq.bands = Eq::default().bands;
+    }
+    for b in &mut v.eq.bands {
+        to(&mut b.freq, 20.0, 20_000.0);
+        to(&mut b.gain_db, -18.0, 18.0);
+        to(&mut b.q, 0.3, 8.0);
+    }
+    let name = words(&p.name, 40);
+    SavedPreset { name: if name.is_empty() { "Shared preset".into() } else { name }, about: words(&p.about, 60), voice: v }
+}
+
+/// `name`, or `name (2)` and so on if that name is taken.
+pub fn free_name(s: &Settings, name: &str) -> String {
+    let taken = |n: &str| find(s, n).is_some();
+    if !taken(name) {
+        return name.into();
+    }
+    (2..).map(|i| format!("{name} ({i})")).find(|n| !taken(n)).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_presets_cannot_carry_nonsense() {
+        let mut p = SavedPreset { name: "  a\u{202E}b\nc\u{0007}  ".into(), about: "x".repeat(500), voice: Voice::default() };
+        p.voice.compressor.ratio = f32::NAN;
+        p.voice.compressor.makeup_db = 900.0;
+        p.voice.low_cut.freq = f32::INFINITY;
+        p.voice.eq.bands = vec![Band { kind: BandKind::Peak, freq: -5.0, gain_db: 1e30, q: 0.0 }; 5000];
+        let c = clean(p);
+        assert_eq!((c.name.as_str(), c.about.len()), ("ab c", 60));
+        assert_eq!((c.voice.compressor.ratio, c.voice.compressor.makeup_db, c.voice.low_cut.freq), (1.0, 18.0, 40.0));
+        assert_eq!(c.voice.eq.bands.len(), 12);
+        assert_eq!(c.voice.eq.bands[0], Band { kind: BandKind::Peak, freq: 20.0, gain_db: 18.0, q: 0.3 });
+        assert_eq!(clean(SavedPreset { name: " \u{200B} ".into(), ..Default::default() }).name, "Shared preset");
+    }
+
+    #[test]
+    fn built_in_and_tuned_presets_survive_sharing() {
+        for p in all() {
+            let voice = p.settings.voice();
+            let saved = SavedPreset { name: p.name.into(), about: p.about.into(), voice };
+            assert_eq!(clean(saved.clone()), saved);
+        }
+    }
+
+    #[test]
+    fn names_never_replace_a_preset() {
+        let mut s = Settings::default();
+        assert_eq!(free_name(&s, "Mine"), "Mine");
+        assert_eq!(free_name(&s, "Giant"), "Giant (2)");
+        s.presets.push(SavedPreset { name: "Giant (2)".into(), ..Default::default() });
+        assert_eq!(free_name(&s, "Giant"), "Giant (3)");
+        assert!(find(&s, "Giant (2)").is_some() && find(&s, "nothing").is_none());
+    }
 }

@@ -3,7 +3,7 @@
 use anyhow::Result;
 
 use crate::denoise::Denoiser;
-use crate::dsp::{db_to_gain, Biquad, Coefs, Compressor, DeEsser, Equaliser, Limiter, NoiseGate, VoiceDepth};
+use crate::dsp::{db_to_gain, AutoVolume, Biquad, Coefs, Compressor, DeEsser, Equaliser, Limiter, NoiseGate, VoiceDepth};
 use crate::effects::VoiceEffect;
 use crate::settings::Settings;
 use crate::HOP;
@@ -16,6 +16,8 @@ pub struct FrameStats {
     pub noise_cut_db: f32,
     pub compression_db: f32,
     pub gate_open: bool,
+    /// What the automatic volume adds right now, in dB.
+    pub auto_volume_db: f32,
 }
 
 /// Gain that glides to its new value across one frame, so changes never click.
@@ -44,6 +46,7 @@ pub struct Chain {
     input_gain: SmoothGain,
     output_gain: SmoothGain,
     low_cut: [Biquad; 2],
+    auto_volume: AutoVolume,
     gate: NoiseGate,
     depth: VoiceDepth,
     eq: Equaliser,
@@ -82,6 +85,7 @@ impl Chain {
             input_gain: SmoothGain { now: 0.0, target: 0.0 },
             output_gain: SmoothGain { now: 0.0, target: 0.0 },
             low_cut: [hp, hp],
+            auto_volume: AutoVolume::new(),
             gate: NoiseGate::new(),
             depth: VoiceDepth::new(),
             eq: Equaliser::default(),
@@ -119,6 +123,9 @@ impl Chain {
     }
 
     pub fn configure(&mut self, s: &Settings) {
+        if s.auto_volume != self.s.auto_volume {
+            self.auto_volume = AutoVolume::new();
+        }
         self.s = s.clone();
         self.input_gain.target = db_to_gain(s.input_gain_db.clamp(-30.0, 30.0));
         self.set_output_gain();
@@ -162,6 +169,11 @@ impl Chain {
             stats.noise_cut_db = cut.clamp(0.0, 60.0);
         }
 
+        // Before everything that reacts to loudness, so distance does not change the sound.
+        if self.s.auto_volume {
+            self.auto_volume.process(buf, self.s.noise.enabled);
+            stats.auto_volume_db = self.auto_volume.gain_db();
+        }
         if self.s.gate.enabled {
             self.gate.process(buf);
             stats.gate_open = self.gate.is_open();

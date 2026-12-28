@@ -5,6 +5,7 @@
 pub mod chain;
 pub mod denoise;
 pub mod dsp;
+pub mod echo;
 pub mod effects;
 pub mod engine;
 pub mod hotkeys;

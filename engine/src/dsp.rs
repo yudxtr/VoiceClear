@@ -468,6 +468,67 @@ impl Limiter {
     }
 }
 
+// ---------------------------------------------------------------- Automatic volume
+
+/// Slowly brings speech to the same loudness, however far away the user sits. Only speech moves
+/// it: in silence it holds still, so the background never swells up between sentences.
+pub struct AutoVolume {
+    /// Typical loudness of the speech heard lately, in dB.
+    speech: f32,
+    /// Loudness of the steady background, in dB.
+    floor: f32,
+    gain_db: f32,
+    gain: f32,
+}
+
+impl AutoVolume {
+    /// The speech level that the presets are made for, and that tuning aims for.
+    const TARGET: f32 = -24.0;
+    const MOST: f32 = 18.0;
+    /// Without noise removal, noise can pass for speech, so it may not be raised as far.
+    const MOST_NOISY: f32 = 5.0;
+    const LEAST: f32 = -12.0;
+
+    pub fn new() -> Self {
+        Self { speech: Self::TARGET, floor: -60.0, gain_db: 0.0, gain: 1.0 }
+    }
+
+    pub fn gain_db(&self) -> f32 {
+        self.gain_db
+    }
+
+    /// Expects one 10 ms frame at a time. `clean` means noise has been removed from it.
+    pub fn process(&mut self, buf: &mut [f32], clean: bool) {
+        let most = if clean { Self::MOST } else { Self::MOST_NOISY };
+        let now = 10.0 * (buf.iter().map(|v| v * v).sum::<f32>() / buf.len() as f32).max(1e-10).log10();
+        // The background is the quietest it has been lately; it may creep up by 2 dB a second.
+        self.floor = now.min(self.floor + 0.02).max(-90.0);
+        if now > -62.0 && now > self.floor + 10.0 {
+            if now > self.speech - 20.0 {
+                // Average the energy, as loud syllables decide how loud someone seems.
+                let (a, b) = (10f32.powf(self.speech / 10.0), 10f32.powf(now / 10.0));
+                self.speech = 10.0 * (a + (b - a) * 0.012).log10();
+            } else {
+                // Much quieter than before: the user may have moved away, so look there.
+                self.speech -= 0.06;
+            }
+            let wanted = (Self::TARGET - self.speech).clamp(Self::LEAST, most);
+            self.gain_db += (wanted - self.gain_db).clamp(-0.2, 0.08);
+        }
+        let step = (db_to_gain(self.gain_db) - self.gain) / buf.len() as f32;
+        for v in buf {
+            self.gain += step;
+            *v *= self.gain;
+        }
+    }
+}
+
+impl Default for AutoVolume {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

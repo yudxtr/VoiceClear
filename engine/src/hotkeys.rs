@@ -1,4 +1,4 @@
-//! Global hotkeys for mute, push-to-talk and sounds.
+//! Global hotkeys for mute, push-to-talk, sounds and presets.
 //!
 //! Asks Windows whether the chosen keys are down, about 100 times a second. Nothing is hooked
 //! or blocked, no other key is ever looked at, and games keep receiving every key.
@@ -15,6 +15,7 @@ pub enum Action {
     ToggleMute,
     Talk(bool),
     Sound(String),
+    Preset(String),
 }
 
 struct Binding {
@@ -47,6 +48,7 @@ impl Hotkeys {
         for sound in &s.sounds {
             wanted.extend(sound.key.clone().map(|k| (k, Action::Sound(sound.id.clone()))));
         }
+        wanted.extend(s.preset_keys.iter().map(|p| (p.key.clone(), Action::Preset(p.preset.clone()))));
         let same = wanted.len() == self.bindings.len()
             && wanted.iter().zip(&self.bindings).all(|((k, a), b)| *k == b.key && *a == b.action);
         if !same {
@@ -121,7 +123,7 @@ pub fn is_down(_: u16) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::Sound;
+    use crate::settings::{PresetKey, Sound};
 
     fn key(code: u16, ctrl: bool) -> Option<Key> {
         Some(Key { code, ctrl, ..Key::default() })
@@ -137,6 +139,7 @@ mod tests {
                 Sound { id: "a".into(), key: key(0x31, false), ..Sound::default() },
                 Sound { id: "b".into(), key: key(0x31, true), ..Sound::default() },
             ],
+            preset_keys: vec![PresetKey { preset: "Monster".into(), key: key(0x79, false).unwrap() }],
             ..Settings::default()
         };
         let mut h = Hotkeys::default();
@@ -155,6 +158,8 @@ mod tests {
         assert_eq!(at(50, &[0x31]), vec![Action::Sound("a".into())]);
         assert_eq!(at(60, &[CTRL]), vec![]);
         assert_eq!(at(70, &[CTRL, 0x31]), vec![Action::Sound("b".into())]);
+        assert_eq!(at(72, &[0x79]), vec![Action::Preset("Monster".into())]);
+        assert_eq!(at(74, &[0x79]), vec![]);
         // Holding another key, such as Shift to sprint, does not get in the way of talking.
         assert_eq!(at(80, &[5, SHIFT]), vec![Action::Talk(true)]);
         assert_eq!(at(900, &[5]), vec![]);

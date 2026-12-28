@@ -203,7 +203,7 @@ main { overflow-x: clip; }
     <div>
       <p class="lede">Join your meetings, calls and games freely. VoiceClear cleans your mic with AI, shapes your voice, and works as a virtual mic in Zoom, Teams, Discord, OBS or any other app.</p>
       <a class="button" data-download href="https://github.com/yudxtr/VoiceClear/releases/latest">Download for Windows</a>
-      <small><span id="version">Version 0.4.0, 14 MB.</span> Free and open source.</small>
+      <small><span id="version">Version 1.0.0, 14 MB.</span> Free and open source.</small>
     </div>
   </div>
 
@@ -232,9 +232,9 @@ main { overflow-x: clip; }
   <section class="wrap" id="features">
     <div class="intro">
       <h2>Pick a voice and start talking</h2>
-      <p>Twelve presets cover most mics and rooms. Deep voice adds chest while keeping your real pitch, so you still sound like you. Laptop mic fix fills out thin built-in mics.</p>
+      <p>Seventeen presets cover most mics, rooms and moods. Deep voice adds chest while keeping your real pitch, so you still sound like you. Laptop mic fix fills out thin built-in mics. Monster, Alien and Stadium are just for fun. Save your own, and share them with friends as a file.</p>
     </div>
-    <figure class="shot app"><img src="media/app.png" width="2160" height="2000" alt="The VoiceClear window: microphone and virtual mic levels, 21 dB of noise removed, and twelve voice presets with Deep voice selected"></figure>
+    <figure class="shot app"><img src="media/app.png" width="2160" height="2300" alt="The VoiceClear window: microphone and virtual mic levels, 21 dB of noise removed, and seventeen voice presets with Deep voice selected"></figure>
   </section>
 
   <section class="wrap">
@@ -242,17 +242,24 @@ main { overflow-x: clip; }
       <h2>Tuned to you in ten seconds</h2>
       <p>Read a few sentences aloud. VoiceClear measures your pitch, tone, loudness and background noise, tells you what it found, and saves presets made for your voice and your mic. Then play the recording back and compare them before anyone else hears you.</p>
     </div>
-    <figure class="panel"><img src="media/tune.png" width="2080" height="418" loading="lazy" alt="Tune and compare, showing findings such as: your mic misses the low part of your voice, so I rebuilt it"></figure>
+    <figure class="panel"><img src="media/tune.png" width="2080" height="419" loading="lazy" alt="Tune and compare, showing findings such as: your mic misses the low part of your voice, so I rebuilt it"></figure>
   </section>
 
   <section class="wrap">
     <div class="intro">
-      <h2>Sounds and mute, without leaving the game</h2>
-      <p>Drop in MP3, WAV, OGG, FLAC or M4A files and play them into your mic. Give each one a key, and set keys or mouse buttons for mute and push-to-talk. The game still receives every key you press.</p>
+      <h2>One key away, even inside a game</h2>
+      <p>Drop in MP3, WAV, OGG, FLAC or M4A files and play them into your mic. Give keys to your sounds, your presets, mute and push-to-talk. One press turns you into a monster, and the next turns you back. A small sign on the screen shows when you are muted.</p>
     </div>
     <div class="pairShots">
-      <figure class="panel"><img src="media/soundboard.png" width="1377" height="619" loading="lazy" alt="Soundboard with four sounds, each with its own hotkey and volume"></figure>
-      <figure class="panel"><img src="media/hotkeys.png" width="675" height="619" loading="lazy" alt="Hotkeys: F9 to mute, Mouse 4 to talk, and a Start with Windows switch"></figure>
+      <figure class="panel"><img src="media/soundboard.png" width="1377" height="991" loading="lazy" alt="Soundboard with four sounds, each with its own hotkey and volume, above the echo removal and automatic volume switches"></figure>
+      <figure class="panel"><img src="media/hotkeys.png" width="675" height="991" loading="lazy" alt="Hotkeys: F9 to mute, Mouse 4 to talk, a mute sign shown at the top right when muted, and a Start with Windows switch"></figure>
+    </div>
+  </section>
+
+  <section class="wrap">
+    <div class="intro">
+      <h2>Take the headphones off</h2>
+      <p>Echo removal takes the sound of your speakers out of your mic, so people in the call stop hearing themselves. Automatic volume keeps you equally loud when you lean back, turn your head or speak softly.</p>
     </div>
   </section>
 
@@ -266,7 +273,7 @@ main { overflow-x: clip; }
         <div><dt>Compressor</dt><dd>Evens out quiet and loud speech</dd></div>
         <div><dt>De-esser</dt><dd>Softens harsh “s” sounds</dd></div>
         <div><dt>Noise gate</dt><dd>Full silence when you stop talking</dd></div>
-        <div><dt>Effects</dt><dd>Pitch, robot, walkie-talkie and hall</dd></div>
+        <div><dt>Effects</dt><dd>Pitch, robot, radio, hall, alien, child, monster, telephone and stadium</dd></div>
       </dl>
     </div>
     <figure class="panel"><img src="media/filters.png" width="1377" height="647" loading="lazy" alt="Equalizer with seven draggable bands over a live view of the voice"></figure>
@@ -275,20 +282,25 @@ main { overflow-x: clip; }
   <section class="wrap">
     <div class="intro">
       <h2>Private, and light enough to forget</h2>
-      <p>The AI runs on your own PC. Your voice is never uploaded or saved to disk. Close the window and VoiceClear keeps working from the tray, using about 16 MB of memory.</p>
+      <p>The AI runs on your own PC. Your voice is never uploaded or saved to disk. Close the window and VoiceClear keeps working from the tray, using about 16 MB of memory. It looks for new versions on GitHub, which you can turn off, and installs them in one click.</p>
     </div>
   </section>
 
   <!-- The script below replaces this with the newest GitHub release. What is written here only shows if GitHub cannot be reached. -->
   <section class="wrap split" id="new">
     <div class="intro">
-      <h2>What's new in <span id="newVersion">0.4.0</span></h2>
+      <h2>What's new in <span id="newVersion">1.0.0</span></h2>
       <p><span id="newDate"></span> <a id="newLink" href="https://github.com/yudxtr/VoiceClear/releases">See all versions</a></p>
     </div>
     <ul class="news" id="news">
-      <li>AI noise removal, 12 voice presets, and presets tuned to your own voice</li>
-      <li>Record and compare, soundboard, hotkeys and push-to-talk</li>
-      <li>About 16 MB of RAM in the tray</li>
+      <li>Updates install in one click</li>
+      <li>Echo removal, for calls through speakers</li>
+      <li>Automatic volume keeps you equally loud when you move</li>
+      <li>Five new voices: Monster, Child, Alien, Telephone and Stadium</li>
+      <li>A key for each preset</li>
+      <li>Share presets with friends as a file</li>
+      <li>A mute sign on the screen</li>
+      <li>A bolder RED-JO look</li>
     </ul>
   </section>
 

@@ -13,6 +13,16 @@ pub struct Settings {
     pub hear_sounds: bool,
     pub sounds_volume_db: f32,
     pub sounds: Vec<Sound>,
+    /// Name of the chosen preset. Empty after the user changed a filter by hand.
+    pub preset: String,
+    /// Presets the user saved, tuned or received.
+    pub presets: Vec<SavedPreset>,
+    pub preset_keys: Vec<PresetKey>,
+    pub indicator: Indicator,
+    pub check_updates: bool,
+    pub echo: Echo,
+    /// Keeps speech equally loud when the user moves.
+    pub auto_volume: bool,
     pub input_device: Option<String>,
     pub output_device: Option<String>,
     pub input_gain_db: f32,
@@ -39,6 +49,13 @@ impl Default for Settings {
             hear_sounds: true,
             sounds_volume_db: 0.0,
             sounds: Vec::new(),
+            preset: "Natural".into(),
+            presets: Vec::new(),
+            preset_keys: Vec::new(),
+            indicator: Indicator::default(),
+            check_updates: true,
+            echo: Echo::default(),
+            auto_volume: false,
             input_device: None,
             output_device: None,
             input_gain_db: 0.0,
@@ -194,6 +211,11 @@ pub enum EffectKind {
     Robot,
     Radio,
     Hall,
+    Alien,
+    Child,
+    Monster,
+    Telephone,
+    Stadium,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -222,6 +244,105 @@ impl Default for Depth {
         Self { enabled: false, amount: 50.0 }
     }
 }
+
+/// Takes the sound of the user's speakers out of the microphone.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Echo {
+    pub enabled: bool,
+    /// The speakers to listen to; none means the Windows default.
+    pub device: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ShowIndicator {
+    Never,
+    #[default]
+    Muted,
+    Always,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Corner {
+    TopLeft,
+    #[default]
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// The small sign on the screen that shows whether the microphone is live.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Indicator {
+    pub show: ShowIndicator,
+    pub corner: Corner,
+}
+
+/// The part of the settings that a preset changes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Voice {
+    pub noise: Noise,
+    pub low_cut: LowCut,
+    pub gate: Gate,
+    pub depth: Depth,
+    pub eq: Eq,
+    pub de_esser: DeEsser,
+    pub compressor: Compressor,
+    pub effect: Effect,
+}
+impl Default for Voice {
+    /// Presets saved by an older version lack newer filters; they come from "Natural".
+    fn default() -> Self {
+        crate::presets::natural().voice()
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct SavedPreset {
+    pub name: String,
+    pub about: String,
+    pub voice: Voice,
+}
+
+/// Choosing a preset with a key.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PresetKey {
+    pub preset: String,
+    pub key: Key,
+}
+
+impl Settings {
+    pub fn voice(&self) -> Voice {
+        Voice {
+            noise: self.noise.clone(),
+            low_cut: self.low_cut.clone(),
+            gate: self.gate.clone(),
+            depth: self.depth.clone(),
+            eq: self.eq.clone(),
+            de_esser: self.de_esser.clone(),
+            compressor: self.compressor.clone(),
+            effect: self.effect.clone(),
+        }
+    }
+
+    pub fn set_voice(&mut self, v: Voice) {
+        self.noise = v.noise;
+        self.low_cut = v.low_cut;
+        self.gate = v.gate;
+        self.depth = v.depth;
+        self.eq = v.eq;
+        self.de_esser = v.de_esser;
+        self.compressor = v.compressor;
+        self.effect = v.effect;
+    }
+}
+
 /// A key or mouse button, optionally with modifiers.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(default, rename_all = "camelCase")]

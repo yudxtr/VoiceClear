@@ -16,13 +16,19 @@ Everything runs on your PC. Your voice is never uploaded or saved to disk.
 ## Features
 
 - **AI noise removal** for keyboards, fans, traffic and other background sound
-- **12 presets**, including Deep voice, Radio host, Podcast and Laptop mic fix
+- **Echo removal** for calls through speakers, so others do not hear themselves
+- **Automatic volume** that keeps you equally loud when you lean back or turn your head
+- **17 presets**, including Deep voice, Radio host, Podcast, Laptop mic fix and Monster. Save your
+  own and share them as files
 - **Tune to my voice**: read aloud for 10 seconds and get presets made for your voice and mic
 - **Record and compare**: hear presets on a recording of yourself before others do
 - **Filters**: 7-band equalizer, voice depth, compressor, de-esser, noise gate and low cut
-- **Voice effects**: lower or higher pitch, robot, walkie-talkie and hall
+- **Voice effects**: lower or higher pitch, robot, walkie-talkie, hall, alien, child, monster,
+  telephone and stadium
 - **Soundboard** for MP3, WAV, OGG, FLAC and M4A files
-- **Hotkeys** for mute, push-to-talk and each sound, which also work inside games
+- **Hotkeys** for mute, push-to-talk, each sound and each preset, which also work inside games
+- **Mute sign**: a small sign on the screen shows when you are muted
+- **Updates in one click**, only accepted when signed by the maker
 - **Light in the tray**: about 16 MB of RAM with the window closed
 
 ## Install
@@ -49,13 +55,17 @@ tray icon's menu.
   also runs as administrator.
 - People in a call can hear you while you record or tune. While a clip plays back, your live mic
   is paused.
+- VoiceClear looks for new versions on GitHub after it starts and every six hours. You can turn
+  this off at the bottom of the window. Your voice and settings are never sent.
+- The mute sign cannot appear over games in exclusive full screen. Borderless mode shows it.
 - Use headphones with **Hear yourself**, or your speakers will feed back.
 
 ## How it works
 
 ```
-microphone > level > low cut > AI noise removal > noise gate > voice depth > equalizer
-           > de-esser > compressor > voice effect > level > limiter > virtual mic
+microphone > echo removal > level > low cut > AI noise removal > automatic volume
+           > noise gate > voice depth > equalizer > de-esser > compressor > voice effect
+           > level > limiter > virtual mic
 ```
 
 Sound passes through in 10 ms steps. On the test recording, noise removal improves the
@@ -63,8 +73,8 @@ signal-to-distortion ratio (SI-SDR) from 6.6 dB to 20.0 dB.
 
 | Folder | Contents |
 |---|---|
-| `engine/` | Audio devices, filters, noise removal, tuning, sounds and hotkeys |
-| `src-tauri/` | The Tauri app: window, tray icon, settings and startup |
+| `engine/` | Audio devices, filters, noise and echo removal, tuning, sounds and hotkeys |
+| `src-tauri/` | The Tauri app: window, tray icon, settings, startup, updates and mute sign |
 | `ui/` | The interface, in plain HTML, CSS and JavaScript |
 | `vendor/DeepFilterNet/` | The noise removal library and its model |
 | `testdata/` | Recordings used by the tests |
@@ -78,10 +88,11 @@ cargo install tauri-cli --version "^2" --locked
 cargo tauri build
 ```
 
-Run the engine tests. Keep `--release`, because the AI model is very slow without it:
+Run the tests. Keep `--release`, because the AI model is very slow without it:
 
 ```
 cargo test --release -p voiceclear-engine
+cargo test --release -p voiceclear
 ```
 
 To check that a change leaves the sound alone, compare the output of this command before and after:

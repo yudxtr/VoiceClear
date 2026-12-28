@@ -39,12 +39,36 @@ function change(path, value) {
 
 // ---------------------------------------------------------------- presets
 
-const PRESET_KEYS = ["noise", "lowCut", "gate", "depth", "eq", "deEsser", "compressor", "effect"];
-const readMine = () => { try { return JSON.parse(localStorage.getItem("presets")) || {}; } catch { return {}; } };
+const VOICE = ["noise", "lowCut", "gate", "depth", "eq", "deEsser", "compressor", "effect"];
+const voiceOf = (s) => structuredClone(Object.fromEntries(VOICE.map((k) => [k, s[k]])));
 let builtIn = [];
-let mine = readMine();
-let current = localStorage.getItem("preset") ?? "Natural";
 const isBuiltIn = (name) => builtIn.some((p) => p.name === name);
+const saved = (name) => settings.presets.find((p) => p.name === name);
+/** Adds one of the user's own presets, or replaces it. */
+function keep(name, about, voice) {
+  const old = saved(name);
+  if (old) Object.assign(old, { about, voice }); else settings.presets.push({ name, about, voice });
+}
+
+/** Until 0.4.0 the user's presets lived in the browser, where hotkeys could not reach them. */
+async function moveOldPresets() {
+  const old = localStorage.getItem("presets");
+  const chosen = localStorage.getItem("preset");
+  if (old === null && chosen === null) return;
+  try {
+    for (const [name, p] of Object.entries(JSON.parse(old) ?? {})) if (!saved(name) && !isBuiltIn(name)) {
+      const { about = "", ...voice } = p;
+      settings.presets.push({ name, about, voice });
+    }
+  } catch (e) { console.error(e); }
+  if (chosen !== null) settings.preset = chosen;
+  await push();
+  // The app fills in what older presets lack.
+  settings = await invoke("get_settings");
+  if (old !== null) localStorage.setItem("presetsBefore1.0", old);
+  localStorage.removeItem("presets");
+  localStorage.removeItem("preset");
+}
 
 function drawPresets() {
   const groups = new Map();
@@ -53,14 +77,16 @@ function drawPresets() {
     const title = document.createElement("b");
     title.textContent = name;
     b.append(title);
+    const key = settings.presetKeys.find((k) => k.preset === name)?.key;
+    if (key) { const k = document.createElement("kbd"); k.textContent = key.label; b.append(k); }
     if (about) { const s = document.createElement("small"); s.textContent = about; b.append(s); }
     b.dataset.preset = name;
-    b.setAttribute("aria-pressed", name === current);
+    b.setAttribute("aria-pressed", name === settings.preset);
     b.onclick = () => usePreset(name);
     if (!groups.has(group)) groups.set(group, []);
     groups.get(group).push(b);
   };
-  for (const name of Object.keys(mine)) add("Yours", name, mine[name].about ?? "");
+  for (const p of settings.presets) add("Yours", p.name, p.about);
   for (const p of builtIn) add(p.group, p.name, p.about);
   $("presets").replaceChildren(...[...groups].map(([group, buttons]) => {
     const row = document.createElement("div");
@@ -72,22 +98,27 @@ function drawPresets() {
     row.append(label, list);
     return row;
   }));
-  $("deletePreset").hidden = !Object.hasOwn(mine, current);
+  $("deletePreset").hidden = !saved(settings.preset);
+  $("sharePreset").disabled = !settings.preset;
 }
-function setCurrent(name) { current = name; localStorage.setItem("preset", name); drawPresets(); }
-function markCustom() { if (current) setCurrent(""); }
+function setCurrent(name) { settings.preset = name; presetNote(""); drawPresets(); }
+function markCustom() { if (settings.preset) setCurrent(""); }
+function presetNote(text, bad = false) {
+  $("presetText").hidden = !text;
+  $("presetText").textContent = text;
+  $("presetText").classList.toggle("bad", bad);
+}
 
 function usePreset(name) {
-  const p = Object.hasOwn(mine, name) ? mine[name] : builtIn.find((b) => b.name === name)?.settings;
-  if (!p) return;
-  // Presets saved by an older version lack newer filters; take those from Natural.
-  for (const k of PRESET_KEYS) settings[k] = structuredClone(p[k] ?? builtIn[0].settings[k]);
+  const voice = saved(name)?.voice ?? builtIn.find((b) => b.name === name)?.settings;
+  if (!voice) return;
+  Object.assign(settings, voiceOf(voice));
   setCurrent(name);
   document.querySelector(`#presets [data-preset="${CSS.escape(name)}"]`)?.focus();
   render(); push();
 }
 $("savePreset").onclick = () => {
-  $("presetName").value = Object.hasOwn(mine, current) ? current : "";
+  $("presetName").value = saved(settings.preset) ? settings.preset : "";
   $("nameDialog").returnValue = "";
   $("nameDialog").showModal();
 };
@@ -95,19 +126,40 @@ $("nameDialog").onclose = () => {
   const name = $("presetName").value.trim();
   if ($("nameDialog").returnValue !== "save" || !name) return;
   const key = isBuiltIn(name) ? `${name} (mine)` : name;
-  mine[key] = structuredClone(Object.fromEntries(PRESET_KEYS.map((k) => [k, settings[k]])));
-  localStorage.setItem("presets", JSON.stringify(mine));
-  setCurrent(key);
+  keep(key, saved(key)?.about ?? "", voiceOf(settings));
+  setCurrent(key); render(); push();
 };
 $("deletePreset").onclick = () => {
-  delete mine[current];
-  localStorage.setItem("presets", JSON.stringify(mine));
-  setCurrent("");
+  const gone = settings.preset;
+  settings.presets = settings.presets.filter((p) => p.name !== gone);
+  settings.presetKeys = settings.presetKeys.filter((k) => k.preset !== gone);
+  setCurrent(""); render(); push();
 };
+$("sharePreset").onclick = async () => {
+  try {
+    const file = await invoke("export_preset", { name: settings.preset });
+    if (file) presetNote(`Saved as ${file}. Send it to a friend, who can add it with Import.`);
+  } catch (e) { presetNote(String(e), true); }
+};
+$("importPreset").onclick = () => $("presetFile").click();
+$("presetFile").onchange = async (e) => { await importPresets([...e.target.files]); e.target.value = ""; };
+async function importPresets(files) {
+  for (const file of files) {
+    try {
+      if (file.size > 1e5) throw "This is not a VoiceClear preset";
+      const p = await invoke("import_preset", { text: await file.text() });
+      settings.presets.push(p);
+      usePreset(p.name);
+      presetNote(`Added “${p.name}” to your presets.`);
+      // So a second file with the same name is seen as taken.
+      await push();
+    } catch (e) { presetNote(`${file.name}: ${e}`, true); }
+  }
+}
 
 // ---------------------------------------------------------------- controls
 
-const EFFECTS = { none: "None", deep: "Lower pitch", high: "Higher pitch", robot: "Robot", radio: "Walkie-talkie", hall: "Hall" };
+const EFFECTS = { none: "None", deep: "Lower pitch", high: "Higher pitch", robot: "Robot", radio: "Walkie-talkie", hall: "Hall", alien: "Alien", child: "Child", monster: "Monster", telephone: "Telephone", stadium: "Stadium" };
 for (const [kind, label] of Object.entries(EFFECTS)) {
   const b = document.createElement("button");
   b.textContent = label;
@@ -132,6 +184,9 @@ $("mute").onclick = () => change("muted", !settings.muted);
 $("input").onchange = (e) => change("inputDevice", e.target.value);
 $("output").onchange = (e) => change("outputDevice", e.target.value);
 $("monitor").onchange = (e) => change("monitor.device", e.target.value || null);
+$("echoDevice").onchange = (e) => change("echo.device", e.target.value || null);
+$("signShow").onchange = (e) => change("indicator.show", e.target.value);
+$("signCorner").onchange = (e) => change("indicator.corner", e.target.value);
 
 function render() {
   for (const el of document.querySelectorAll("[data-path]")) {
@@ -151,6 +206,10 @@ function render() {
     b.tabIndex = on ? 0 : -1;
   }
   $("effectAmount").hidden = settings.effect.kind === "none";
+  $("signShow").value = settings.indicator.show;
+  $("signCorner").value = settings.indicator.corner;
+  $("signCornerRow").hidden = settings.indicator.show === "never";
+  $("echoDevice").disabled = !settings.echo.enabled;
   renderKeys();
   renderBand();
   renderNotice();
@@ -188,6 +247,7 @@ async function refreshDevices() {
   if (document.activeElement !== $("input")) fill($("input"), devices.inputs, settings.inputDevice, settings.inputDevice ? "" : "Choose a microphone");
   if (document.activeElement !== $("output")) fill($("output"), devices.outputs, settings.outputDevice, settings.outputDevice ? "" : "Choose an output");
   if (document.activeElement !== $("monitor")) fill($("monitor"), devices.outputs, settings.monitor.device, "Windows default");
+  if (document.activeElement !== $("echoDevice")) fill($("echoDevice"), devices.outputs.filter((n) => n !== settings.outputDevice), settings.echo.device, "Windows default");
   if (picked) push();
   render();
 }
@@ -383,11 +443,12 @@ const READ = "Read this aloud in your normal voice, or say anything in your own 
 let studio = "idle"; // idle, recording, tuning (recording for it), measuring
 let original = false;
 let studioError = "";
+let clipFrom = 0; // when recording was asked for, until it has been seen running
 
 async function startClip(mode) {
   studioError = "";
   $("notes").hidden = true;
-  try { await invoke("start_recording"); studio = mode; levels = await invoke("get_levels"); }
+  try { await invoke("start_recording"); clipFrom = Date.now(); studio = mode; levels = await invoke("get_levels"); }
   catch (e) { studioError = String(e); }
   renderStudio();
 }
@@ -406,9 +467,8 @@ async function measure() {
     const t = await invoke("tune_voice");
     const about = ["Tuned to you and your mic", "The same, with more chest"];
     t.presets.forEach((p, i) => {
-      mine[p.name] = { ...structuredClone(Object.fromEntries(PRESET_KEYS.map((k) => [k, p.settings[k]]))), about: about[i] };
+      keep(p.name, about[i], voiceOf(p.settings));
     });
-    localStorage.setItem("presets", JSON.stringify(mine));
     settings.inputGainDb = t.inputGainDb;
     usePreset(t.presets[0].name);
     $("notes").replaceChildren(...[...t.notes, "Saved as “My voice” and “My voice, deeper” in your presets. Play the clip to compare them."].map((n) => {
@@ -438,7 +498,9 @@ function renderStudio() {
   const running = levels?.status.state === "running";
   const clip = levels?.clipSeconds ?? 0;
   const playing = levels?.preview != null;
-  if ((studio === "recording" || studio === "tuning") && !levels?.recording) {
+  if (levels?.recording) clipFrom = 0;
+  // Levels that were asked for just before the recording began do not show it yet.
+  if ((studio === "recording" || studio === "tuning") && !levels?.recording && Date.now() - clipFrom > 1000) {
     // Reached the maximum length, or the microphone stopped.
     if (studio === "tuning") studioError = "The recording was interrupted. Try again.";
     studio = "idle";
@@ -500,10 +562,11 @@ function finishKey(key) {
     if (same(settings.muteKey)) settings.muteKey = null;
     if (same(settings.talkKey)) { settings.talkKey = null; settings.pushToTalk = false; }
     for (const s of settings.sounds) if (same(s.key)) s.key = null;
+    settings.presetKeys = settings.presetKeys.filter((p) => !same(p.key));
     done(key);
     push();
   }
-  render(); drawSounds();
+  render(); drawSounds(); drawPresets();
 }
 window.addEventListener("keydown", (e) => {
   if (!choosing) return;
@@ -538,18 +601,25 @@ function keySlot(slot, key, what, set) {
     const x = document.createElement("button");
     x.className = "quiet x"; x.textContent = "×";
     x.setAttribute("aria-label", `Remove the ${what} key`);
-    x.onclick = () => { set(null); render(); drawSounds(); push(); };
+    x.onclick = () => { set(null); render(); drawSounds(); drawPresets(); push(); };
     slot.append(x);
   }
 }
 let shownKeys = "";
 function renderKeys() {
   $("ptt").checked = settings.pushToTalk;
-  const now = JSON.stringify([settings.muteKey, settings.talkKey]);
+  const now = JSON.stringify([settings.muteKey, settings.talkKey, settings.preset, settings.presetKeys]);
   if (choosing || now === shownKeys) return;
   shownKeys = now;
   keySlot($("muteKey"), settings.muteKey, "mute", (k) => { settings.muteKey = k; });
   keySlot($("talkKey"), settings.talkKey, "talk", (k) => { settings.talkKey = k; if (!k) settings.pushToTalk = false; });
+  const name = settings.preset;
+  $("presetKey").hidden = !name;
+  $("presetKeyText").textContent = name ? `A key for “${name}” switches to it from anywhere. Press it again to go back.` : "Choose a preset to share it or give it a key.";
+  if (name) keySlot($("presetKey"), settings.presetKeys.find((p) => p.preset === name)?.key, name, (key) => {
+    settings.presetKeys = settings.presetKeys.filter((p) => p.preset !== name);
+    if (key) settings.presetKeys.push({ preset: name, key });
+  });
 }
 $("ptt").onchange = () => {
   if ($("ptt").checked && !settings.talkKey) {
@@ -631,13 +701,15 @@ async function addFiles(files) {
 $("addSound").onclick = () => $("soundFiles").click();
 $("soundFiles").onchange = async (e) => { await addFiles([...e.target.files]); e.target.value = ""; };
 $("stopSounds").onclick = () => invoke("stop_sounds");
-// Without this, dropping a file beside the card would open it in place of the app.
-window.addEventListener("dragover", (e) => { e.preventDefault(); $("board").classList.toggle("drop", $("board").contains(e.target)); });
-window.addEventListener("dragleave", () => $("board").classList.remove("drop"));
+// Without this, dropping a file beside the cards would open it in place of the app.
+const DROPS = [["board", addFiles], ["presetCard", importPresets]];
+const showDrop = (over) => DROPS.forEach(([id]) => $(id).classList.toggle("drop", $(id).contains(over)));
+window.addEventListener("dragover", (e) => { e.preventDefault(); showDrop(e.target); });
+window.addEventListener("dragleave", () => showDrop(null));
 window.addEventListener("drop", (e) => {
   e.preventDefault();
-  $("board").classList.remove("drop");
-  if ($("board").contains(e.target)) addFiles([...e.dataTransfer.files]);
+  showDrop(null);
+  for (const [id, add] of DROPS) if ($(id).contains(e.target)) add([...e.dataTransfer.files]);
 });
 
 // ---------------------------------------------------------------- live levels
@@ -673,6 +745,13 @@ async function tick() {
       $("gateLamp").classList.toggle("on", open);
       $("reduction").hidden = !settings.compressor.enabled;
       setText($("reduction"), `${levels.compressionDb >= 0.5 ? "−" : ""}${levels.compressionDb.toFixed(0)} dB`);
+      $("echoLamp").hidden = !settings.echo.enabled;
+      setText($("echoLamp"), `${levels.echoCutDb >= 0.5 ? "−" : ""}${levels.echoCutDb.toFixed(0)} dB`);
+      const echoBad = settings.echo.enabled && levels.echoProblem;
+      setText($("echoText"), echoBad ? `${levels.echoProblem}.` : "Stops others hearing themselves when you use speakers. Not needed with headphones. Adds 10 ms of delay.");
+      $("echoText").classList.toggle("bad", !!echoBad);
+      $("autoLamp").hidden = !settings.autoVolume;
+      setText($("autoLamp"), `${levels.autoVolumeDb >= 0.5 ? "+" : levels.autoVolumeDb <= -0.5 ? "−" : ""}${Math.abs(levels.autoVolumeDb).toFixed(0)} dB`);
       setText($("health"), levels.status.state === "running"
         ? `Estimated delay ${levels.latencyMs.toFixed(0)} ms · Processing load ${(levels.load * 100).toFixed(0)}% · Dropouts ${levels.dropouts}` : "");
       renderStudio();
@@ -683,9 +762,109 @@ async function tick() {
   setTimeout(tick, 50);
 }
 
+// ---------------------------------------------------------------- updates
+
+let later = false;
+/** The features are the bullet points of the release notes. */
+const bullets = (notes) => notes.split(/\r?\n/).map((l) => l.match(/^\s*[-*+]\s+(.+)/)?.[1]).filter(Boolean).map((l) => l.replace(/\*\*|__|`/g, "")).slice(0, 10);
+function renderUpdate(u) {
+  setText($("appVersion"), `VoiceClear ${u.current}`);
+  $("checkUpdate").disabled = u.checking || u.progress !== null;
+  setText($("versionText"), u.checking ? "Looking for updates…" : u.version ? `Version ${u.version} is out.` : u.error ? `${u.error}.` : u.checked ? "This is the newest version." : "");
+  $("update").hidden = !u.version || (later && u.progress === null);
+  if (!u.version) return;
+  $("updateTitle").textContent = `VoiceClear ${u.version} is ready`;
+  $("updateNotes").replaceChildren(...bullets(u.notes).map((t) => { const li = document.createElement("li"); li.textContent = t; return li; }));
+  const busy = u.progress !== null;
+  setText($("updateText"), busy ? (u.progress < 1 ? "Downloading. The app restarts by itself when it is done." : "Installing. The app restarts in a moment.") : u.error ? `${u.error}.` : "Installs in a few seconds and restarts the app. Your voice pauses meanwhile, so finish your call first.");
+  $("updateText").classList.toggle("bad", !busy && !!u.error);
+  $("updateNow").disabled = busy;
+  $("updateLater").hidden = busy;
+  $("updateBar").hidden = !busy;
+  $("updateBar").firstElementChild.style.transform = `scaleX(${u.progress ?? 0})`;
+}
+$("checkUpdate").onclick = () => { later = false; invoke("check_update").catch(console.error); };
+$("updateNow").onclick = () => invoke("install_update").catch(console.error);
+$("updateLater").onclick = () => { later = true; $("update").hidden = true; };
+$("website").onclick = () => invoke("open_help", { page: "website" }).catch(console.error);
+
+// ---------------------------------------------------------------- signature
+
+// A voice wave whose bars form the name. Bars near the pointer speak up. Draws only while it moves.
+const sign = $("sign"), pen = sign.getContext("2d");
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let columns = [], signW = 0, signH = 0, formed = calm ? 1 : 0, forming = false;
+let near = 0, hovering = false, pointer = 0, signRaf = 0, signLast = 0;
+
+function layoutSign() {
+  const w = sign.clientWidth, dpr = window.devicePixelRatio || 1;
+  if (!w || w === signW) return;
+  signW = w;
+  const probe = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const face = (px) => `900 ${px}px "Segoe UI Black", "Segoe UI", system-ui, sans-serif`;
+  probe.font = face(100);
+  const m = probe.measureText("RED-JO"), size = (100 * w) / (m.actualBoundingBoxLeft + m.actualBoundingBoxRight);
+  const up = (m.actualBoundingBoxAscent * size) / 100, down = (m.actualBoundingBoxDescent * size) / 100;
+  const room = Math.round(up * .09);
+  signH = Math.ceil(up + down + room * 2);
+  sign.style.height = `${signH}px`;
+  sign.width = Math.round(w * dpr); sign.height = Math.round(signH * dpr);
+  probe.canvas.width = w; probe.canvas.height = signH;
+  probe.font = face(size);
+  probe.fillText("RED-JO", (m.actualBoundingBoxLeft * size) / 100, room + up);
+  const pixels = probe.getImageData(0, 0, w, signH).data;
+  const count = Math.round(w / Math.min(7.5, Math.max(4.2, w / 150)));
+  columns = Array.from({ length: count }, (_, c) => {
+    const x = Math.min(w - 1, Math.floor(((c + .5) * w) / count)), parts = [];
+    for (let y = 0, from = -1; y <= signH; y++) {
+      const ink = y < signH && pixels[(y * w + x) * 4 + 3] > 127;
+      if (ink && from < 0) from = y;
+      if (!ink && from >= 0) { if (y - from > 2) parts.push([from, y]); from = -1; }
+    }
+    return { parts, wave: signH * (.03 + .4 * Math.abs(Math.sin(c * .37) * Math.sin(c * .083 + .6)) * (.6 + .4 * Math.abs(Math.sin(c * 7.3)))) };
+  });
+  drawSign();
+}
+function drawSign() {
+  const dpr = window.devicePixelRatio || 1, step = signW / columns.length, thick = step * .66, mid = signH / 2;
+  pen.setTransform(dpr, 0, 0, dpr, 0, 0);
+  pen.clearRect(0, 0, signW, signH);
+  pen.fillStyle = "#f0705f";
+  pen.beginPath();
+  columns.forEach(({ parts, wave }, c) => {
+    const t = clamp(formed * 1.7 - (c / columns.length) * .7, 0, 1), ease = 1 - (1 - t) ** 4;
+    const half = wave * (forming ? 1 + .35 * (1 - t) * Math.sin(signLast / 50 + c * 2.3) : 1);
+    const loud = near * Math.exp(-((((c + .5) * step - pointer) / (signW * .055)) ** 2)) * signH * .08 * (.5 + .5 * Math.sin(signLast / 55 + c * 1.9));
+    const bar = (top, bottom) => { if (bottom - top > .8) pen.roundRect(c * step + (step - thick) / 2, top, thick, bottom - top, Math.min(thick, bottom - top) / 2); };
+    if (!parts.length) bar(mid - half * (1 - ease), mid + half * (1 - ease));
+    for (const [top, bottom] of parts) bar(mid - half + (top - mid + half) * ease - loud, mid + half + (bottom - mid - half) * ease + loud);
+  });
+  pen.fill();
+}
+function wakeSign() {
+  if (!signRaf) { signLast = performance.now(); signRaf = requestAnimationFrame(moveSign); }
+}
+function moveSign(now) {
+  const dt = Math.min(.05, Math.max(0, now - signLast) / 1000), goal = hovering ? 1 : 0;
+  signLast = now;
+  if (forming) { formed = Math.min(1, formed + dt / 1.8); if (formed === 1) forming = false; }
+  near = Math.abs(goal - near) < .01 ? goal : near + (goal - near) * (1 - Math.exp(-dt / .12));
+  drawSign();
+  signRaf = forming || near > 0 || hovering ? requestAnimationFrame(moveSign) : 0;
+}
+new ResizeObserver(layoutSign).observe(sign);
+if (!calm) {
+  sign.onpointermove = (e) => { pointer = e.offsetX; hovering = true; wakeSign(); };
+  sign.onpointerleave = sign.onpointercancel = () => { hovering = false; };
+  new IntersectionObserver((entries, self) => {
+    if (entries.some((e) => e.isIntersecting)) { self.disconnect(); forming = true; wakeSign(); }
+  }, { threshold: .6 }).observe(sign);
+}
+
 (async () => {
   [settings, builtIn] = await Promise.all([invoke("get_settings"), invoke("get_presets")]);
-  if (!isBuiltIn(current) && !Object.hasOwn(mine, current)) current = "";
+  await moveOldPresets();
+  if (settings.preset && !isBuiltIn(settings.preset) && !saved(settings.preset)) settings.preset = "";
   drawPresets();
   render();
   drawSounds();
@@ -693,6 +872,10 @@ async function tick() {
   $("startup").checked = await invoke("get_startup");
   await refreshDevices();
   await listen("muted", (e) => { settings.muted = e.payload; render(); });
+  // A preset key was pressed.
+  await listen("settings", (e) => { if (choosing) finishKey(null); settings = e.payload; drawPresets(); render(); drawSounds(); });
+  await listen("update", (e) => renderUpdate(e.payload));
+  await invoke("get_update");
   window.addEventListener("focus", refreshDevices);
   setInterval(() => { if (!document.hidden) refreshDevices(); }, 4000);
   tick();

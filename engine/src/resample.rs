@@ -82,6 +82,24 @@ impl Resampler {
         self.buf.drain(..used);
         self.pos -= used as f64;
     }
+
+    /// The signal at any `position` between samples, read through `sample`.
+    pub fn at(&self, position: f64, sample: impl Fn(i64) -> f32) -> f32 {
+        let whole = position.floor();
+        let p = (position - whole) * PHASES as f64;
+        let row = p as usize;
+        let mix = (p - row as f64) as f32;
+        let a = &self.table[row * self.taps..][..self.taps];
+        let b = &self.table[(row + 1) * self.taps..][..self.taps];
+        let first = whole as i64 - (self.taps as i64 / 2 - 1);
+        let (mut ya, mut yb) = (0.0f32, 0.0f32);
+        for (i, (a, b)) in a.iter().zip(b).enumerate() {
+            let x = sample(first + i as i64);
+            ya += x * a;
+            yb += x * b;
+        }
+        ya + (yb - ya) * mix
+    }
 }
 
 #[cfg(test)]

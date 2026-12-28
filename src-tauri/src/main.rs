@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod indicator;
+mod share;
 mod startup;
+mod update;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -8,6 +11,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
 use tauri::ipc::{InvokeBody, Request};
+use indicator::Sign;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State};
@@ -16,12 +20,14 @@ use tauri_plugin_opener::OpenerExt;
 use voiceclear_engine::engine::{self, Devices, Engine, Snapshot};
 use voiceclear_engine::hotkeys::{self, Action, Hotkeys};
 use voiceclear_engine::presets::{self, Preset};
-use voiceclear_engine::settings::{Settings, Sound};
+use voiceclear_engine::settings::{Settings, ShowIndicator, Sound, Voice};
 use voiceclear_engine::sounds;
 use voiceclear_engine::tune::{self, Tuned};
 
-struct App {
-    engine: Engine,
+pub struct App {
+    pub engine: Engine,
+    /// The preset and filters from before a preset key was pressed.
+    before_key: Mutex<Option<(String, Voice)>>,
     file: PathBuf,
     saved: Mutex<Settings>,
     /// The user is choosing a hotkey, so hotkeys must not act.
@@ -48,7 +54,7 @@ impl App {
     }
 
     /// Writes the settings if they changed since the last write.
-    fn save(&self) {
+    pub fn save(&self) {
         let now = self.engine.settings();
         let mut saved = self.saved.lock().unwrap_or_else(|e| e.into_inner());
         if *saved == now {
@@ -224,12 +230,54 @@ fn toggle_mute(app: &AppHandle) {
     let _ = app.emit("muted", muted);
 }
 
+/// A preset key chooses its preset; pressing it again goes back to the voice from before.
+fn choose_preset(app: &AppHandle, name: &str) {
+    let state = app.state::<App>();
+    let mut s = state.engine.settings();
+    let mut before = state.before_key.lock().unwrap_or_else(|e| e.into_inner());
+    if s.preset == name {
+        let Some((name, voice)) = before.take() else { return };
+        s.preset = name;
+        s.set_voice(voice);
+    } else {
+        let Some(voice) = presets::find(&s, name) else { return };
+        *before = Some((std::mem::replace(&mut s.preset, name.into()), s.voice()));
+        s.set_voice(voice);
+    }
+    state.engine.update(s.clone());
+    let _ = app.emit("settings", s);
+}
+
+/// What the sign on the screen should show.
+fn wanted_sign(s: &Settings, talking: bool) -> Option<(Sign, voiceclear_engine::settings::Corner)> {
+    let sign = match (s.muted, s.push_to_talk && !talking) {
+        (true, _) => Sign::Muted,
+        (false, true) => Sign::Waiting,
+        (false, false) => Sign::Live,
+    };
+    let show = match s.indicator.show {
+        ShowIndicator::Never => false,
+        ShowIndicator::Muted => sign == Sign::Muted,
+        ShowIndicator::Always => true,
+    };
+    (s.enabled && show).then_some((sign, s.indicator.corner))
+}
+
 fn watch_hotkeys(app: &AppHandle) {
     let state = app.state::<App>();
     let mut keys = Hotkeys::default();
     let mut version = 0;
+    let mut settings = state.engine.settings();
+    let mut talking = false;
+    let (mut sign, mut refreshed) = (None, Instant::now());
     loop {
         std::thread::sleep(Duration::from_millis(10));
+        let want = wanted_sign(&settings, talking);
+        // Now and then, so it stays above windows that opened since.
+        if want != sign || (sign.is_some() && refreshed.elapsed() > Duration::from_secs(2)) {
+            (sign, refreshed) = (want, Instant::now());
+            let _ = app.run_on_main_thread(move || indicator::show(want));
+        }
         if state.choosing_key.load(Relaxed) {
             keys.rearm();
             continue;
@@ -237,12 +285,17 @@ fn watch_hotkeys(app: &AppHandle) {
         let now = state.engine.version();
         if now != version {
             version = now;
-            keys.configure(&state.engine.settings());
+            settings = state.engine.settings();
+            keys.configure(&settings);
         }
         for action in keys.poll(hotkeys::is_down, Instant::now()) {
             match action {
                 Action::ToggleMute => toggle_mute(app),
-                Action::Talk(on) => state.engine.set_talking(on),
+                Action::Talk(on) => {
+                    talking = on;
+                    state.engine.set_talking(on);
+                }
+                Action::Preset(name) => choose_preset(app, &name),
                 Action::Sound(id) => {
                     let app = app.clone();
                     std::thread::spawn(move || {
@@ -269,6 +322,7 @@ fn open_help(app: AppHandle, page: &str) -> Result<(), String> {
     let url = match page {
         "cable" => "https://vb-audio.com/Cable/",
         "sound" => "ms-settings:sound",
+        "website" => "https://yudxtr.github.io/VoiceClear/",
         _ => return Err("unknown page".into()),
     };
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
@@ -345,7 +399,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id.as_ref() {
-            "open" => show_window(app),
+            "open" | "update" => show_window(app),
             "mute" => toggle_mute(app),
             "quit" => app.exit(0),
             _ => {}
@@ -364,7 +418,24 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
         tray = tray.icon(icon.clone());
     }
     tray.build(app)?;
+    app.manage(TrayMenu(menu));
     Ok(())
+}
+
+struct TrayMenu(Menu<tauri::Wry>);
+
+/// Mentions a new version in the tray, for when the window is closed.
+fn tell_about_update(app: &AppHandle, version: &str) {
+    let menu = &app.state::<TrayMenu>().0;
+    let text = format!("Update to VoiceClear {version}…");
+    match menu.get("update") {
+        Some(item) => {
+            let _ = item.as_menuitem().map(|i| i.set_text(text));
+        }
+        None => {
+            let _ = MenuItem::with_id(app, "update", text, true, None::<&str>).and_then(|i| menu.prepend(&i));
+        }
+    }
 }
 
 fn main() {
@@ -374,11 +445,14 @@ fn main() {
         // Two copies would both talk into the same virtual cable.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Updates::default())
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("settings.json");
             let settings = read_settings(&file);
             app.manage(App {
                 engine: Engine::start(settings.clone()),
+                before_key: Mutex::new(None),
                 file,
                 saved: Mutex::new(settings),
                 choosing_key: AtomicBool::new(false),
@@ -392,6 +466,9 @@ fn main() {
             }
             let handle = app.handle().clone();
             std::thread::spawn(move || watch_hotkeys(&handle));
+
+            let handle = app.handle().clone();
+            std::thread::spawn(move || update::watch(&handle, tell_about_update));
 
             // Dragging a slider changes settings many times a second, so save on a timer.
             let handle = app.handle().clone();
@@ -424,7 +501,12 @@ fn main() {
             stop_sounds,
             choosing_key,
             get_startup,
-            set_startup
+            set_startup,
+            share::export_preset,
+            share::import_preset,
+            update::get_update,
+            update::check_update,
+            update::install_update
         ])
         .build(tauri::generate_context!())
         .expect("could not start VoiceClear")
@@ -434,4 +516,36 @@ fn main() {
             RunEvent::Exit => app.state::<App>().save(),
             _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sign_shows_what_others_hear() {
+        let mut s = Settings::default();
+        let sign = |s: &Settings, talking| wanted_sign(s, talking).map(|(sign, _)| sign);
+        assert_eq!(sign(&s, false), None);
+        s.muted = true;
+        assert_eq!(sign(&s, true), Some(Sign::Muted));
+        s.indicator.show = ShowIndicator::Always;
+        s.muted = false;
+        assert_eq!(sign(&s, false), Some(Sign::Live));
+        s.push_to_talk = true;
+        assert_eq!((sign(&s, false), sign(&s, true)), (Some(Sign::Waiting), Some(Sign::Live)));
+        s.enabled = false;
+        assert_eq!(sign(&s, true), None);
+    }
+
+    /// Settings written by version 0.4.0, before any of the 1.0.0 features existed.
+    #[test]
+    fn older_settings_still_load() {
+        let old = r#"{"enabled":true,"muted":false,"pushToTalk":true,"muteKey":{"code":120,"ctrl":false,"alt":false,"shift":false,"label":"F9"},"inputDevice":"Mic","noise":{"enabled":true,"strength":60.0},"effect":{"kind":"hall","amount":20.0}}"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!((s.noise.strength, s.input_device.as_deref()), (60.0, Some("Mic")));
+        assert!(!s.echo.enabled && !s.auto_volume && s.check_updates && s.presets.is_empty());
+        let again: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(again, s);
+    }
 }
