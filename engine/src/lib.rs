@@ -2,6 +2,7 @@
 //!
 //! microphone -> 48 kHz mono -> [`chain::Chain`] -> virtual cable (+ optional monitor)
 
+pub mod cable;
 pub mod chain;
 pub mod denoise;
 pub mod dsp;

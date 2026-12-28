@@ -36,12 +36,13 @@ Everything runs on your PC. Your voice is never uploaded or saved to disk.
 
 ## Install
 
-1. Install the free [VB-CABLE](https://vb-audio.com/Cable/) driver, which provides the virtual mic.
-   Unzip it, right-click `VBCABLE_Setup_x64.exe`, choose **Run as administrator**, click
-   **Install Driver**, then restart your PC.
-2. Download the VoiceClear setup file from [Releases](../../releases/latest) and run it.
+1. Download the VoiceClear setup file from [Releases](../../releases/latest) and run it.
    It is not code-signed, so Windows may show a warning.
-3. Open VoiceClear. It picks your microphone and the cable by itself. Windows may call the
+2. Open **Settings > Dependencies** and click **Install VB-CABLE**, the free driver that provides
+   the virtual mic. VoiceClear downloads it from [VB-Audio](https://vb-audio.com/Cable/) and opens
+   its setup: click **Install Driver** there. Then click **Restart PC**. VoiceClear opens again
+   afterwards and checks that the cable works.
+3. VoiceClear picks your microphone and the cable by itself. Windows may call the
    cable **CABLE Input** or **Speakers (VB-Audio Virtual Cable)**.
 4. In Zoom, Teams, Discord or any other app, open the audio settings and pick **CABLE Output** as
    the microphone. If the app has its own noise suppression, turn it off, so your voice is not
@@ -76,8 +77,8 @@ signal-to-distortion ratio (SI-SDR) from 6.6 dB to 20.0 dB.
 
 | Folder | Contents |
 |---|---|
-| `engine/` | Audio devices, filters, noise and echo removal, tuning, sounds and hotkeys |
-| `src-tauri/` | The Tauri app: window, tray icon, settings, startup, updates and mute sign |
+| `engine/` | Audio devices, filters, noise and echo removal, tuning, sounds, hotkeys and the cable check |
+| `src-tauri/` | The Tauri app: window, tray icon, settings, startup, updates, mute sign and VB-CABLE setup |
 | `ui/` | The interface, in plain HTML, CSS and JavaScript |
 | `vendor/DeepFilterNet/` | The noise removal library and its model |
 | `testdata/` | Recordings used by the tests |

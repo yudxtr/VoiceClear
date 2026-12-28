@@ -386,11 +386,11 @@ fn spectrum(recent: &[f32]) -> Vec<f32> {
 // cpal's own `input_devices()` and `output_devices()` probe every format of every device,
 // which can take seconds. Asking for the default format answers the same question in
 // milliseconds: it only succeeds in the direction a device supports.
-fn is_input(d: &Device) -> bool {
+pub(crate) fn is_input(d: &Device) -> bool {
     d.default_input_config().is_ok()
 }
 
-fn is_output(d: &Device) -> bool {
+pub(crate) fn is_output(d: &Device) -> bool {
     d.default_output_config().is_ok()
 }
 
@@ -689,17 +689,17 @@ fn on_error(fault: &Arc<Mutex<Option<String>>>, what: &'static str) -> impl FnMu
 }
 
 /// Sound arriving from a device.
-struct Capture {
-    samples: Consumer<f32>,
+pub(crate) struct Capture {
+    pub(crate) samples: Consumer<f32>,
     /// When each group of samples was recorded and how long it is. Only filled if a [`Clock`]
     /// was given, and always after the samples themselves.
     stamps: Consumer<(Stamp, usize)>,
-    rate: u32,
+    pub(crate) rate: u32,
 }
 
 /// Seconds since the first stamp of a session, on the clock that all devices share.
 #[derive(Clone, Default)]
-struct Clock(Arc<OnceLock<StreamInstant>>);
+pub(crate) struct Clock(Arc<OnceLock<StreamInstant>>);
 
 impl Clock {
     fn seconds(&self, t: StreamInstant) -> f64 {
@@ -732,7 +732,7 @@ fn open_speakers(
     open_input(&device, config, "Speakers", None, Some(clock), fault).context("Could not listen to the speakers")
 }
 
-fn open_input(
+pub(crate) fn open_input(
     device: &Device,
     config: SupportedStreamConfig,
     what: &'static str,
@@ -841,13 +841,22 @@ impl EchoRemoval {
 
 /// State shared between a [`Sink`] and its device callback.
 #[derive(Default)]
-struct Playback {
+pub(crate) struct Playback {
     /// False until enough audio is queued, and again after running dry.
-    flowing: AtomicBool,
+    pub(crate) flowing: AtomicBool,
     ran_dry: AtomicU32,
 }
 
 fn open_output(device: &Device, fault: &Arc<Mutex<Option<String>>>) -> Result<(Stream, Sink)> {
+    let (stream, tx, playback, rate) = open_playback(device, fault)?;
+    Ok((stream, Sink::new(tx, playback, rate)))
+}
+
+/// Opens a device that plays what is queued, at the sample rate it returns.
+pub(crate) fn open_playback(
+    device: &Device,
+    fault: &Arc<Mutex<Option<String>>>,
+) -> Result<(Stream, Producer<f32>, Arc<Playback>, u32)> {
     let config = device.default_output_config()?;
     let rate = config.sample_rate().0;
     let (tx, rx) = RingBuffer::new(rate as usize / 2);
@@ -897,7 +906,7 @@ fn open_output(device: &Device, fault: &Arc<Mutex<Option<String>>>) -> Result<(S
         SampleFormat::U8 => build::<u8>(device, &cfg, rx, p, err),
         f => bail!("unsupported sample format {f}"),
     }?;
-    Ok((stream, Sink::new(tx, playback, rate)))
+    Ok((stream, tx, playback, rate))
 }
 
 /// Feeds one output device and keeps its queue at a steady length.

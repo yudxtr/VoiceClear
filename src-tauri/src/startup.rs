@@ -8,6 +8,8 @@ use windows_sys::Win32::System::Registry::{
 };
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+/// Windows deletes these entries as it starts them.
+const RUN_ONCE: &str = r"Software\Microsoft\Windows\CurrentVersion\RunOnce";
 /// Where Task Manager remembers that the user switched an entry off.
 const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
@@ -49,11 +51,21 @@ pub fn set(name: &str, on: bool) -> Result<()> {
     if !on {
         return delete(RUN, name);
     }
-    let command = wide(&format!("\"{}\" --tray", std::env::current_exe()?.display()));
+    write(RUN, name, "--tray")?;
+    delete(APPROVED, name)
+}
+
+/// Starts the app one time after the next sign-in, with this argument.
+pub fn open_once(name: &str, argument: &str) -> Result<()> {
+    write(RUN_ONCE, name, argument)
+}
+
+fn write(key: &str, name: &str, argument: &str) -> Result<()> {
+    let command = wide(&format!("\"{}\" {argument}", std::env::current_exe()?.display()));
     let result = unsafe {
         RegSetKeyValueW(
             HKEY_CURRENT_USER,
-            wide(RUN).as_ptr(),
+            wide(key).as_ptr(),
             wide(name).as_ptr(),
             REG_SZ,
             command.as_ptr().cast(),
@@ -63,5 +75,22 @@ pub fn set(name: &str, on: bool) -> Result<()> {
     if result != ERROR_SUCCESS {
         bail!("Windows refused the change (error {result})");
     }
-    delete(APPROVED, name)
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opens_once_after_a_restart() {
+        let name = "VoiceClear self-test";
+        open_once(name, "--cable").unwrap();
+        let written = read(RUN_ONCE, name);
+        delete(RUN_ONCE, name).unwrap();
+        let text: Vec<u16> = written.unwrap().chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(String::from_utf16_lossy(&text), format!("\"{}\" --cable\0", exe.display()));
+        assert!(read(RUN_ONCE, name).is_none());
+    }
 }

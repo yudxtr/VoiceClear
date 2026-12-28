@@ -256,6 +256,7 @@ async function refreshDevices() {
   if (document.activeElement !== $("echoDevice")) fill($("echoDevice"), devices.outputs.filter((n) => n !== settings.outputDevice), settings.echo.device, "Windows default");
   if (picked) push();
   render();
+  renderCable();
 }
 
 /** The microphone name other apps see for a given output. */
@@ -270,10 +271,11 @@ function renderNotice() {
   const act = $("noticeAction");
   const state = levels?.status.state;
   let kind = "", text = "", button = "", page = "";
-  setText($("useText"), `In Discord, Zoom, Teams, OBS, a game or any other app, open the audio settings and choose “${micNameFor(settings.outputDevice ?? "") ?? "CABLE Output"}” as the microphone. Turn off the app's own noise suppression, so your voice is not cleaned twice.`);
+  setText($("useText"), `In Discord, Zoom, a game or any other app, choose “${micNameFor(settings.outputDevice ?? "") ?? "CABLE Output"}” as the microphone, and turn off its own noise suppression.`);
   if (!settings.outputDevice) {
     if (devices.outputs.some((n) => CABLE_IN.test(n))) text = "Choose a virtual mic output to start.";
-    else { text = "VB-CABLE is not installed yet. It adds the virtual mic that your calls, games and other apps can use. Install it, restart your PC, then open VoiceClear again."; button = "Get VB-CABLE"; page = "cable"; }
+    else if (cable?.installed) { text = "Restart your PC to finish installing VB-CABLE, the virtual mic for your other apps."; button = "Open settings"; page = "setup"; }
+    else { text = "VB-CABLE is not installed yet. It is free and adds the virtual mic that your calls, games and other apps can use."; button = "Set it up"; page = "setup"; }
   } else if (state === "error") {
     kind = "bad"; text = `${levels.status.message}. Trying again automatically.`;
   } else if (settings.inputDevice && micNameFor(settings.outputDevice) === settings.inputDevice) {
@@ -284,14 +286,114 @@ function renderNotice() {
     text = "Windows is playing all PC sound into the virtual mic, so you cannot hear it but people in your calls can. In sound settings, set Output to your speakers or headphones.";
     button = "Open sound settings"; page = "sound";
   }
-  box.hidden = !text;
+  // The settings page has the setup itself.
+  box.hidden = !text || (page === "setup" && !$("pageSettings").hidden);
   box.className = `notice ${kind}`;
   box.querySelector("p").textContent = text;
   act.hidden = !button;
   act.textContent = button;
   act.dataset.page = page;
 }
-$("noticeAction").onclick = () => invoke("open_help", { page: $("noticeAction").dataset.page }).catch(console.error);
+$("noticeAction").onclick = () => {
+  const { page } = $("noticeAction").dataset;
+  if (page === "setup") { openPage(4); tabs[4].focus({ preventScroll: true }); }
+  else invoke("open_help", { page }).catch(console.error);
+};
+
+// ---------------------------------------------------------------- VB-CABLE
+
+const CABLE_OUT = /^CABLE Output|\(VB-Audio Virtual Cable\)/i;
+const cableListed = () => devices.outputs.some((n) => CABLE_IN.test(n)) && devices.inputs.some((n) => CABLE_OUT.test(n));
+/** What the setup says, and the last check: null, "busy" or its result. */
+let cable = null, cableCheck = null, restartError = "", cableOpen = false;
+const CHECKS = {
+  working: () => "It works. Sound went in and came out the other end.",
+  missing: () => "Windows does not show the cable. Restart your PC, then check again.",
+  silent: () => "No sound came through. Restart your PC and check again. If that does not help, make sure “CABLE Output” is not muted in Windows' sound settings, or install VB-CABLE again.",
+  blocked: () => "Windows blocks apps from using microphones. Allow it for desktop apps, then check again.",
+  failed: (m) => `The cable could not be opened: ${m}. Restart your PC, then check again.`,
+};
+
+function renderCable() {
+  if (!cable) return;
+  const listed = cableListed(), result = cableCheck?.result;
+  // A driver can stay behind after VB-CABLE is removed, so being listed counts for more.
+  const installed = listed || cable.installed, busy = cable.stage !== "idle", checking = cableCheck === "busy";
+  const works = listed && result === "working", bad = !!result && !works;
+  const now = busy || !installed ? 0 : works ? 3 : !listed || cable.justInstalled || (bad && result !== "blocked") ? 1 : 2;
+  [...$("cableSteps").children].forEach((li, i) => {
+    li.className = i < now ? "done" : i === now ? "now" : "";
+    li.querySelector("button").classList.toggle("main", i === now && !busy);
+  });
+  // While nothing needs to be done, a few words above are enough.
+  const fine = !busy && now >= 2 && !bad;
+  $("cableCard").hidden = fine && !cableOpen;
+  $("cableShort").hidden = !fine || cableOpen;
+  $("cableHide").hidden = !fine;
+  $("checkShort").disabled = checking;
+  const [lamp, kind] = busy ? ["Installing", "warm"] : !installed ? ["Not installed", "bad"] : checking ? ["Checking", "warm"]
+    : works ? ["Working", "good"] : bad && listed ? ["Not working", "bad"] : now === 1 ? ["Restart needed", "warm"] : ["Installed", ""];
+  for (const l of [$("cableLamp"), $("shortLamp")]) { setText(l, lamp); l.className = `badge ${kind}`; }
+
+  setText($("installText"), cable.stage === "downloading" ? "Downloading it from VB-Audio…"
+    : cable.stage === "setup" ? "VB-Audio's setup is opening. Allow it in Windows, click “Install Driver” there, then close it."
+    : cable.error ? `${cable.error}.` : installed ? "VB-CABLE is installed." : "Downloads it from VB-Audio (1.3 MB) and opens its setup. In there, click “Install Driver”.");
+  $("installText").classList.toggle("bad", !busy && !!cable.error);
+  $("installCable").disabled = busy;
+  setText($("installCable"), busy ? "Installing…" : installed ? "Install again" : cable.error ? "Try again" : "Install VB-CABLE");
+  $("installCable").classList.toggle("quiet", installed && !busy);
+
+  setText($("restartText"), restartError ? `${restartError}.` : now === 1 ? (cable.justInstalled || cable.restartDue ? "Windows needs a restart to finish. VoiceClear opens again by itself." : listed ? "A restart often fixes this. VoiceClear opens again by itself." : "Windows does not show the cable. Restart your PC, or install it again.") : now > 1 ? "Not needed right now." : "Windows finishes the installation.");
+  $("restartText").classList.toggle("bad", !!restartError);
+  $("restartPc").hidden = now !== 1;
+
+  setText($("checkText"), checking ? "Listening…" : result ? CHECKS[result](cableCheck.message) : "Plays a faint hiss into the cable for a second and listens for it. People in a call may hear it.");
+  $("checkText").classList.toggle("bad", bad && !checking);
+  $("checkCable").disabled = busy || checking || !installed;
+  setText($("checkCable"), result === "blocked" ? "Open privacy settings" : result ? "Check again" : "Check it now");
+}
+async function refreshCable() {
+  try { showCable(await invoke("get_cable")); } catch (e) { console.error(e); }
+}
+function showCable(c) {
+  // An answer from before an installation says nothing about the new one.
+  if (cable && cable.stage !== c.stage && c.stage === "downloading") cableCheck = null;
+  const closed = cable?.stage === "setup" && c.stage === "idle";
+  cable = c;
+  renderCable();
+  renderNotice();
+  if (closed) refreshDevices();
+  if (c.afterRestart) continueSetup();
+}
+async function checkCable() {
+  cableCheck = "busy"; renderCable();
+  try { cableCheck = await invoke("check_cable"); } catch (e) { cableCheck = { result: "failed", message: `${e}` }; }
+  renderCable();
+  await refreshDevices();
+  await refreshCable();
+}
+/** The PC restarted for VB-CABLE. Windows may need a moment to list the new device. */
+async function continueSetup() {
+  cableOpen = true;
+  openPage(4);
+  for (let i = 0; i < 20 && !cableListed(); i++) { await new Promise((r) => setTimeout(r, 1000)); await refreshDevices(); }
+  await checkCable();
+}
+$("installCable").onclick = () => invoke("install_cable").catch(console.error);
+$("checkCable").onclick = () => {
+  if (cableCheck?.result !== "blocked") return checkCable();
+  invoke("open_help", { page: "micPrivacy" }).catch(console.error);
+  cableCheck = null; renderCable();
+};
+$("restartPc").onclick = () => { $("restartDialog").returnValue = ""; $("restartDialog").showModal(); };
+$("restartDialog").onclose = async () => {
+  if ($("restartDialog").returnValue !== "restart") return;
+  try { await invoke("restart_pc"); } catch (e) { restartError = `${e}`; renderCable(); }
+};
+$("checkShort").onclick = checkCable;
+$("cableDetails").onclick = () => { cableOpen = true; renderCable(); $("cableHide").focus(); };
+$("cableHide").onclick = () => { cableOpen = false; renderCable(); $("cableDetails").focus(); };
+$("cableSite").onclick = () => invoke("open_help", { page: "cable" }).catch(console.error);
 
 // ---------------------------------------------------------------- equalizer
 
@@ -917,7 +1019,8 @@ function openPage(to) {
   lit.getAnimations().forEach((a) => a.cancel());
   const [x1, w1] = spot(tab);
   lit.style.clipPath = cutTo(x1, w1);
-  if (page.id === "pageSettings") replaySign();
+  if (page.id === "pageSettings") { replaySign(); if (cable) refreshCable(); }
+  if (settings) renderNotice();
   if (from < 0 || calm) return;
 
   // The green stretches towards the new tab, then lets go of the old one.
@@ -993,8 +1096,11 @@ if (!calm) $("dock").animate([{ translate: "-50% 90px", opacity: 0 }, { translat
   await listen("muted", (e) => { settings.muted = e.payload; render(); });
   // A preset key was pressed, or something was chosen in the tray menu.
   await listen("settings", (e) => { if (choosing) finishKey(null); settings = e.payload; drawPresets(); render(); drawSounds(); refreshDevices(); });
+  // Asking for it, instead of using the message, makes sure a restart is only acted on once.
+  await listen("cable", (e) => e.payload.afterRestart ? refreshCable() : showCable(e.payload));
   await listen("update", (e) => renderUpdate(e.payload));
   await invoke("get_update");
+  await refreshCable();
   window.addEventListener("focus", refreshDevices);
   setInterval(() => { if (!document.hidden) refreshDevices(); }, 4000);
   tick();

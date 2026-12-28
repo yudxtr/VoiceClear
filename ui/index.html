@@ -198,7 +198,21 @@
   <div class="page" id="pageSettings" role="tabpanel" aria-labelledby="tabSettings" hidden>
     <section class="notice good info" aria-labelledby="useTitle">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 7.6v.1"/></svg>
-      <div><h2 id="useTitle">Use VoiceClear in your apps</h2><p id="useText"></p></div>
+      <div>
+        <div class="row"><h2 id="useTitle">Use VoiceClear in your apps</h2>
+          <div class="short" id="cableShort"><span>Dependencies</span><span id="shortLamp" class="badge"></span><button id="checkShort">Check VB-CABLE</button><button id="cableDetails" class="quiet">Details</button></div></div>
+        <p id="useText"></p>
+      </div>
+    </section>
+    <section class="card" id="cableCard" aria-labelledby="cableTitle">
+      <div class="row"><h2 id="cableTitle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4"/></svg>Dependencies</h2><span id="cableLamp" class="badge"></span><button id="cableHide" class="quiet">Hide details</button></div>
+      <p class="hint">VoiceClear needs one free extra, VB-CABLE by VB-Audio. It adds the virtual mic that your other apps listen to.</p>
+      <ol class="setup" id="cableSteps">
+        <li><i aria-hidden="true"></i><div><h3>Install</h3><p id="installText" class="hint" role="status"></p><button id="installCable">Install VB-CABLE</button></div></li>
+        <li><i aria-hidden="true"></i><div><h3>Restart</h3><p id="restartText" class="hint"></p><button id="restartPc">Restart PC</button></div></li>
+        <li><i aria-hidden="true"></i><div><h3>Check</h3><p id="checkText" class="hint" role="status"></p><button id="checkCable">Check it now</button></div></li>
+      </ol>
+      <p class="hint">VB-CABLE is donationware: free to use, and its maker welcomes <button id="cableSite" class="link">support on their website</button>.</p>
     </section>
     <div class="two">
       <div class="stack">
@@ -260,6 +274,13 @@
   <form method="dialog">
     <label>Preset name <input id="presetName" maxlength="40" autocomplete="off" required></label>
     <div class="row"><button value="cancel" class="quiet" formnovalidate>Cancel</button><button value="save">Save preset</button></div>
+  </form>
+</dialog>
+<dialog id="restartDialog" aria-labelledby="restartTitle">
+  <form method="dialog">
+    <h2 id="restartTitle">Restart your PC now?</h2>
+    <p>Save your work in other apps first. VoiceClear opens again after the restart and checks the cable.</p>
+    <div class="row"><button value="cancel" class="quiet">Not now</button><button value="restart" class="main">Restart now</button></div>
   </form>
 </dialog>
 <script src="app.js"></script>

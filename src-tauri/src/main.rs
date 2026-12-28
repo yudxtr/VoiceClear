@@ -1,10 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod cable;
 mod indicator;
 mod share;
 mod startup;
 mod tray;
 mod update;
+mod windows;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -328,6 +330,7 @@ fn open_help(app: AppHandle, page: &str) -> Result<(), String> {
     let url = match page {
         "cable" => "https://vb-audio.com/Cable/",
         "sound" => "ms-settings:sound",
+        "micPrivacy" => "ms-settings:privacy-microphone",
         "website" => "https://yudxtr.github.io/VoiceClear/",
         _ => return Err("unknown page".into()),
     };
@@ -399,10 +402,16 @@ fn main() {
 
     tauri::Builder::default()
         // Two copies would both talk into the same virtual cable.
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+            if args.iter().any(|a| a == cable::ARGUMENT) {
+                cable::continue_setup(app);
+            }
+            show_window(app);
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(update::Updates::default())
+        .manage(cable::Cable::default())
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("settings.json");
             let first_run = !file.exists();
@@ -415,6 +424,9 @@ fn main() {
                     }
                     Err(e) => log::warn!("could not save settings: {e:#}"),
                 }
+            }
+            if std::env::args().any(|a| a == cable::ARGUMENT) {
+                cable::continue_setup(app.handle());
             }
             let in_tray = std::env::args().any(|a| a == "--tray") && !settings.show_at_startup;
             app.manage(App {
@@ -473,6 +485,10 @@ fn main() {
             set_startup,
             share::export_preset,
             share::import_preset,
+            cable::get_cable,
+            cable::install_cable,
+            cable::check_cable,
+            cable::restart_pc,
             update::get_update,
             update::check_update,
             update::install_update
