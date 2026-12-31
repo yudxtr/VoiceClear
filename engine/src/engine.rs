@@ -121,6 +121,8 @@ struct Meters {
     load: AtomicF32,
     latency_ms: AtomicF32,
     dropouts: AtomicU32,
+    /// A voice went out since the last look.
+    voice: AtomicBool,
 }
 
 /// The recorded clip and the soundboard.
@@ -322,6 +324,11 @@ impl Engine {
 
     pub fn status(&self) -> Status {
         lock(&self.shared.status).clone()
+    }
+
+    /// Whether others heard a voice since the last call.
+    pub fn take_voice(&self) -> bool {
+        self.shared.meters.voice.swap(false, Relaxed)
     }
 
     /// Current levels for the UI. Peaks are reset by each call.
@@ -1126,6 +1133,9 @@ fn run_dsp(shared: &Shared, stop: &AtomicBool, chain: &mut Chain, mut io: Io) ->
             chain.set_talking(studio.talking.load(Relaxed));
             chain.set_previewing(previewing);
             let stats = chain.process(&mut frame, if previewing { &[0.0; HOP] } else { &sounds })?;
+            if stats.voice && settle == 0 {
+                meters.voice.store(true, Relaxed);
+            }
             let lost = if settle > 0 {
                 settle -= 1;
                 io.output.push(&sounds.map(|v| v.clamp(-0.89, 0.89)))

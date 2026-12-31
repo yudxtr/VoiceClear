@@ -38,6 +38,8 @@ recording yourself.
   work inside games
 - **Backup** of your settings, presets, hotkeys and sounds in one file, for a new PC
 - **Mute sign**: a small sign on the screen shows when you are muted
+- **Live tray icon**: the icon near the clock lights up while others hear your voice, and is crossed
+  out while you are muted
 - **Starts with Windows** with your last settings, with the window open or just in the tray
 - **Quick changes from the tray**: right-click the icon near the clock for your most used voices,
   the AI noise removal strength, your microphone and mute

@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Wry};
@@ -21,6 +22,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetGUIThreadInfo, RegisterWindowMessageW, SendMessageW, GUITHREADINFO, GUI_INMENUMODE, GUI_POPUPMENUMODE,
 };
 
+use crate::indicator::line;
 use crate::{show_window, toggle_mute, update, use_preset, App};
 
 const ID: &str = "main";
@@ -288,7 +290,61 @@ impl Uses {
     }
 }
 
-/// Keeps the menu up to date for as long as the app runs.
+/// What the icon shows, like the one of a call app.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Look {
+    Quiet,
+    Talking,
+    Muted,
+}
+
+/// The icon stays lit this long, so it does not flicker between words.
+const LIT: Duration = Duration::from_millis(500);
+
+/// Changes the icon. The pictures are drawn when needed and take no memory in between.
+fn set_look(app: &AppHandle, look: Look) -> bool {
+    let (Some(icon), Some(usual)) = (app.tray_by_id(ID), app.default_window_icon()) else { return false };
+    let size = usual.width().min(64);
+    let image = match look {
+        Look::Quiet => usual.clone(),
+        _ => Image::new_owned(draw(look, size as usize), size, size),
+    };
+    icon.set_icon(Some(image)).is_ok()
+}
+
+/// The app's icon, lit up or crossed out, as rows of RGBA pixels.
+fn draw(look: Look, size: usize) -> Vec<u8> {
+    let (tile, bars) = match look {
+        Look::Talking => ([111.0, 214.0, 178.0], [13.0, 33.0, 25.0]),
+        _ => ([29.0, 33.0, 37.0], [154.0, 165.0, 174.0]),
+    };
+    const RED: [f32; 3] = [240.0, 112.0, 95.0];
+    // Measured in the units of the icon's drawing, which is 256 wide.
+    let unit = 256.0 / size as f32;
+    let cover = |distance: f32| (0.5 - distance / unit).clamp(0.0, 1.0);
+    let mut out = Vec::with_capacity(size * size * 4);
+    for y in 0..size {
+        for x in 0..size {
+            let p = ((x as f32 + 0.5) * unit, (y as f32 + 0.5) * unit);
+            let corner = |v: f32| ((v - 128.0).abs() - 70.0).max(0.0);
+            let inside = cover(corner(p.0).hypot(corner(p.1)) - 58.0);
+            let bar = [(52.0, 103.0, 154.0), (90.0, 67.0, 190.0), (128.0, 44.0, 212.0), (167.0, 83.0, 174.0), (205.0, 110.0, 146.0)]
+                .map(|(x, top, bottom)| line(p, (x, top), (x, bottom)) - 11.5);
+            let mut mark = cover(bar.into_iter().fold(f32::MAX, f32::min));
+            let slash = if look == Look::Muted { line(p, (52.0, 52.0), (204.0, 204.0)) } else { f32::MAX };
+            let red = cover(slash - 15.0);
+            mark *= 1.0 - cover(slash - 30.0);
+            out.extend((0..3).map(|c| {
+                let v = tile[c] + (bars[c] - tile[c]) * mark;
+                (v + (RED[c] - v) * red).round() as u8
+            }));
+            out.push((inside * 255.0).round() as u8);
+        }
+    }
+    out
+}
+
+/// Keeps the menu and the icon up to date for as long as the app runs.
 pub fn watch(app: &AppHandle) {
     let (state, tray) = (app.state::<App>(), app.state::<Tray>());
     let file: PathBuf = state.file.with_file_name("uses.json");
@@ -296,6 +352,7 @@ pub fn watch(app: &AppHandle) {
     let mut settings = state.engine.settings();
     let mut uses = Uses::new(counts, &settings.preset, Instant::now());
     let (mut version, mut newest) = (0, None);
+    let (mut shown, mut heard) = (Look::Quiet, None);
     loop {
         let (v, u) = (state.engine.version(), update::newest(app));
         let mut look = tray.stale.swap(false, Relaxed) || u != newest;
@@ -319,7 +376,19 @@ pub fn watch(app: &AppHandle) {
                 let _ = app.run_on_main_thread(move || show(&handle, content));
             }
         }
-        std::thread::sleep(Duration::from_millis(200));
+        if state.engine.take_voice() {
+            heard = Some(Instant::now());
+        }
+        let want = match heard {
+            _ if settings.muted => Look::Muted,
+            Some(at) if at.elapsed() < LIT => Look::Talking,
+            _ => Look::Quiet,
+        };
+        // If the taskbar is not ready, this tries again.
+        if want != shown && set_look(app, want) {
+            shown = want;
+        }
+        std::thread::sleep(Duration::from_millis(100));
     }
 }
 
@@ -385,6 +454,22 @@ mod tests {
         s.preset = "Stadium".into();
         let all = top(&s, &[("Warm", 9)]);
         assert_eq!((all.len(), all[5].as_str()), (TOP + 1, "Stadium"));
+    }
+
+    #[test]
+    fn the_icons_are_valid_pictures_and_differ() {
+        for size in [16, 32, 64] {
+            let (lit, muted) = (draw(Look::Talking, size), draw(Look::Muted, size));
+            assert_eq!((lit.len(), lit[3]), (size * size * 4, 0), "corners are see-through");
+            assert_eq!(muted.len(), lit.len());
+            // Beside the bars the lit icon is green, and the other one dark.
+            let side = (size / 2 * size + size / 32 + 1) * 4;
+            assert!(lit[side + 1] > 150 && muted[side + 1] < 60);
+            if let Ok(folder) = std::env::var("ICONS") {
+                std::fs::write(format!("{folder}/lit{size}.rgba"), &lit).unwrap();
+                std::fs::write(format!("{folder}/muted{size}.rgba"), &muted).unwrap();
+            }
+        }
     }
 
     #[test]

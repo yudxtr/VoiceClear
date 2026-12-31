@@ -18,7 +18,12 @@ pub struct FrameStats {
     pub gate_open: bool,
     /// What the automatic volume adds right now, in dB.
     pub auto_volume_db: f32,
+    /// Others hear a voice in this frame: not only noise or a sound, and not muted.
+    pub voice: bool,
 }
+
+/// Frames in a row that make a voice. Bursts of noise that slip through are shorter.
+const VOICE: usize = 5;
 
 /// Gain that glides to its new value across one frame, so changes never click.
 struct SmoothGain {
@@ -56,6 +61,7 @@ pub struct Chain {
     limiter: Limiter,
     energy_in: f32,
     energy_out: f32,
+    voice_frames: usize,
 }
 
 fn peak(x: &[f32]) -> f32 {
@@ -95,6 +101,7 @@ impl Chain {
             limiter: Limiter::new(-1.0),
             energy_in: 0.0,
             energy_out: 0.0,
+            voice_frames: 0,
         };
         c.configure(settings);
         c
@@ -176,9 +183,9 @@ impl Chain {
         }
 
         // Before everything that reacts to loudness, so distance does not change the sound.
+        let clean = self.s.noise.enabled;
+        let speech = !clean || self.denoiser.as_ref().map_or(true, Denoiser::heard_speech);
         if self.s.auto_volume {
-            let clean = self.s.noise.enabled;
-            let speech = !clean || self.denoiser.as_ref().map_or(true, Denoiser::heard_speech);
             self.auto_volume.process(buf, clean, speech);
             stats.auto_volume_db = self.auto_volume.gain_db();
         }
@@ -201,6 +208,10 @@ impl Chain {
         }
         self.effect.process(buf);
         self.output_gain.apply(buf);
+        // Without noise removal only the loudness can tell, so it has to be higher.
+        let voice = speech && peak(buf) > if clean { 0.003 } else { 0.01 };
+        self.voice_frames = if voice { self.voice_frames + 1 } else { 0 };
+        stats.voice = self.voice_frames >= VOICE;
         buf.iter_mut().zip(sounds).for_each(|(v, s)| *v += s);
         self.limiter.process(buf);
         stats.output_peak = peak(buf);

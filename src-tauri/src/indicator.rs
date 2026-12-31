@@ -154,7 +154,7 @@ fn paint(hwnd: HWND, pixels: &[u32], size: i32, at: (i32, i32)) {
 }
 
 /// Distance from a point to the line between two others.
-fn line(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
+pub fn line(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     let (px, py, bx, by) = (p.0 - a.0, p.1 - a.1, b.0 - a.0, b.1 - a.1);
     let t = ((px * bx + py * by) / (bx * bx + by * by)).clamp(0.0, 1.0);
     (px - bx * t).hypot(py - by * t)

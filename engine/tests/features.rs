@@ -104,3 +104,39 @@ fn auto_volume_raises_a_quiet_voice_after_noise_removal() {
     println!("noisy speech at -40 dB came out at {after:.1} dB");
     assert!((after + 24.0).abs() < 3.0, "{after}");
 }
+
+/// How much of the time the tray icon would be lit, when it stays lit for half a second.
+fn lit(s: &Settings, x: &[f32], sounds: &[f32]) -> f32 {
+    let mut chain = Chain::new(s).unwrap();
+    let (mut since, mut on, mut all) = (50, 0, 0);
+    for (i, f) in x.chunks_exact(HOP).enumerate() {
+        let sound = &sounds[i * HOP % (sounds.len() - HOP)..][..HOP];
+        since = if chain.process(&mut f.to_vec(), sound).unwrap().voice { 0 } else { since + 1 };
+        // The first second is the model settling in.
+        if i >= 100 {
+            (on, all) = (on + (since < 50) as usize, all + 1);
+        }
+    }
+    on as f32 / all as f32
+}
+
+#[test]
+fn the_icon_lights_up_for_a_voice_only() {
+    let none = vec![0.0; HOP * 2];
+    let one = speech("clean_freesound_33711.wav");
+    let long = |x: &[f32], gain: f32| -> Vec<f32> { x.iter().map(|v| v * gain).cycle().take(8 * SAMPLE_RATE).collect() };
+    let mut s = Settings::default();
+    for db in [0.0, -20.0, -30.0f32] {
+        let share = lit(&s, &long(&one, 10f32.powf(db / 20.0)), &none);
+        println!("voice {db} dB ({:.0} dB loud): lit {share:.2}", level(&one) + db);
+        assert!(share > 0.8, "{db} dB: {share}");
+    }
+    let noise = speech("noise_freesound_573577.wav");
+    let share = lit(&s, &long(&noise, 1.0), &none);
+    println!("noise: lit {share:.2}");
+    assert!(share == 0.0, "{share}");
+    // Sounds are not a voice, and a muted voice is not heard.
+    assert_eq!(lit(&s, &vec![0.0; 4 * SAMPLE_RATE], &one), 0.0);
+    s.muted = true;
+    assert_eq!(lit(&s, &long(&one, 1.0), &one), 0.0);
+}
