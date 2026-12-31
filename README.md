@@ -122,6 +122,23 @@ cargo run --release -p voiceclear-engine --example fingerprint -- testdata/noisy
 
 Every change is also [built and tested on GitHub](../../actions), from the code in this repository.
 
+## Code signing policy
+
+VoiceClear is not code-signed yet. The plan is to use free code signing provided by
+[SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+Their approval is still needed, and until then Windows may warn about the setup file.
+
+- Committers, reviewers and approvers: [RED-JO](https://github.com/yudxtr)
+- Every release is approved by hand, and built from the code in this repository
+
+### Privacy
+
+VoiceClear does not send your voice, recordings or settings to anyone. It only uses the internet to:
+
+- look for new versions on GitHub, which you can turn off in Settings
+- download VB-CABLE, yt-dlp or Deno when you click to install them
+- fetch a sound from a link that you paste
+
 ## Credits
 
 - Noise removal: [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) by Hendrik Schröter
