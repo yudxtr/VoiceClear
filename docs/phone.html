@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f1214">
+<title>VoiceClear phone mic</title>
+<style>
+  :root { color-scheme: dark; --bg: #0f1214; --card: #1c2023; --line: #2d3338; --text: #eef1f3; --soft: #a3adb5; --mint: #6fd7b2; --red: #f0705c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, sans-serif; padding: 20px; padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+  header { font-weight: 600; font-size: 18px; } header small { color: var(--soft); font-weight: 400; } header b { color: var(--red); font-weight: 800; }
+  main { display: grid; place-content: center; justify-items: center; gap: 22px; text-align: center; max-width: 420px; margin: 0 auto; width: 100%; }
+  h1 { font-size: 24px; margin: 0; line-height: 1.25; } p { margin: 0; color: var(--soft); }
+  #mic { width: 172px; height: 172px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--text); display: grid; place-items: center; cursor: pointer; box-shadow: 0 0 0 calc(var(--level, 0) * 34px) #6fd7b22e; transition: background .2s, color .2s; -webkit-tap-highlight-color: transparent; }
+  #mic svg { width: 66px; height: 66px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  #mic.on { background: var(--mint); color: #0d2119; } #mic.muted { background: var(--red); color: #2a0b06; }
+  #mic:focus-visible, button:focus-visible { outline: 3px solid var(--mint); outline-offset: 4px; }
+  #slash { display: none; } #mic.muted #slash { display: block; }
+  #stop { font: inherit; color: var(--text); background: none; border: 1px solid var(--line); border-radius: 12px; padding: 11px 22px; min-height: 44px; }
+  footer { color: var(--soft); font-size: 14px; text-align: center; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<header>VoiceClear <small>crafted by</small> <b>RED-JO</b></header>
+<main>
+  <button id="mic" aria-label="Connect"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM6 11a6 6 0 0 0 12 0M12 17v4"/><path id="slash" d="M4 4l16 16"/></svg></button>
+  <h1 id="title" role="status">Tap to connect</h1>
+  <p id="text">Your phone becomes the microphone of your PC. Your browser will ask to use the microphone.</p>
+  <button id="stop" hidden>Disconnect</button>
+</main>
+<footer>Your voice goes straight to your PC over your own network, encrypted. Nothing is uploaded.</footer>
+<script src="phone.js"></script>
+</body>
+</html>
