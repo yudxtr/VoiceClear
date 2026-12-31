@@ -12,6 +12,7 @@ pub mod effects;
 pub mod engine;
 pub mod export;
 pub mod hotkeys;
+pub mod phone;
 pub mod presets;
 pub mod resample;
 pub mod settings;

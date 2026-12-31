@@ -343,7 +343,7 @@ const VIRTUAL = /CABLE|VB-Audio|Voicemeeter|Sonar|Virtual/i;
 const CABLE_IN = /^(CABLE Input|(?!CABLE In 16).*\(VB-Audio Virtual Cable\))/i;
 
 function fill(select, names, value, extra) {
-  const options = names.map((n) => new Option(n, n));
+  const options = names.map((n) => new Option(n === PHONE ? phoneName() : n, n));
   if (extra) options.unshift(new Option(extra, ""));
   if (value && !names.includes(value)) options.unshift(new Option(`${value} (not connected)`, value));
   select.replaceChildren(...options);
@@ -364,7 +364,7 @@ async function refreshDevices() {
     picked ||= !!settings.outputDevice;
   }
   // Leave a list alone while the user has it open.
-  if (document.activeElement !== $("input")) fill($("input"), devices.inputs, settings.inputDevice, settings.inputDevice ? "" : "Choose a microphone");
+  if (document.activeElement !== $("input")) fillInputs();
   if (document.activeElement !== $("output")) fill($("output"), devices.outputs, settings.outputDevice, settings.outputDevice ? "" : "Choose an output");
   if (document.activeElement !== $("monitor")) fill($("monitor"), devices.outputs, settings.monitor.device, "Windows default");
   if (document.activeElement !== $("echoDevice")) fill($("echoDevice"), devices.outputs.filter((n) => n !== settings.outputDevice), settings.echo.device, "Windows default");
@@ -372,6 +372,85 @@ async function refreshDevices() {
   render();
   renderCable();
 }
+
+// ---------------------------------------------------------------- phone
+
+/** The same name as in the engine. What the user calls the phone is only shown. */
+const PHONE = "My phone";
+const phoneName = () => settings.phoneName ?? PHONE;
+const usesPhone = () => settings.inputDevice === PHONE;
+let shownPhone = "";
+function renderPhone() {
+  const on = !!levels?.phone;
+  const key = `${usesPhone()} ${on}`;
+  if (key === shownPhone) return;
+  shownPhone = key;
+  $("phoneRow").hidden = !usesPhone();
+  $("phoneAdd").classList.toggle("on", usesPhone());
+  setText($("phoneState"), on ? "Connected" : "Waiting for your phone");
+  $("phoneState").className = `badge ${on ? "good" : "warm"}`;
+  if ($("phoneDialog").open) drawPhone();
+}
+function fillInputs() {
+  const phone = settings.phoneName || usesPhone() ? [PHONE] : [];
+  fill($("input"), [...devices.inputs, ...phone], settings.inputDevice, settings.inputDevice ? "" : "Choose a microphone");
+}
+/** Puts the phone in the microphone list under the name in the box. */
+function namePhone() {
+  settings.phoneName = $("phoneName").value.trim() || PHONE;
+  fillInputs();
+  push();
+}
+/** Asks again while the window is open, because this PC's address can change. The app listens for a phone as long as it is asked. */
+let phoneTimer = 0, phoneLink = "";
+async function drawPhone() {
+  clearTimeout(phoneTimer);
+  let code;
+  try { code = await invoke("get_phone"); } catch (e) { code = { problem: `${e}`, link: "" }; }
+  if (!$("phoneDialog").open) return;
+  // The user opened this to use the phone, so it becomes the microphone as soon as it is there.
+  if (code.connected && !usesPhone()) {
+    settings.inputDevice = PHONE;
+    namePhone();
+    render();
+  }
+  $("phoneRemove").hidden = !settings.phoneName && !usesPhone();
+  if (code.link !== phoneLink) {
+    phoneLink = code.link;
+    // Two squares of white around it help cameras find it.
+    $("phoneCode").setAttribute("viewBox", `-2 -2 ${code.size + 4} ${code.size + 4}`);
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", code.path ?? "");
+    $("phoneCode").replaceChildren(path);
+  }
+  setText($("phoneText"), code.problem ? `${code.problem.replace(/\.$/, "")}.` : code.connected ? `Connected. ${phoneName()} is the microphone now.`
+    : code.link ? "Waiting for your phone. If it scanned a code before, just open the page on it again." : "Making the code…");
+  $("phoneText").classList.toggle("bad", !!code.problem);
+  phoneTimer = setTimeout(drawPhone, code.link ? 1500 : 200);
+}
+$("phoneAdd").onclick = () => {
+  phoneLink = "";
+  $("phoneCode").replaceChildren();
+  $("phoneName").value = settings.phoneName && settings.phoneName !== PHONE ? settings.phoneName : "";
+  $("phoneDialog").showModal();
+  $("phoneClose").focus();
+  drawPhone();
+};
+// Before the phone is there, the name waits in the box.
+$("phoneName").onchange = () => { if (settings.phoneName || usesPhone()) { namePhone(); drawPhone(); } };
+$("phoneName").onkeydown = (e) => { if (e.key === "Enter") e.target.blur(); };
+$("phoneRemove").onclick = async () => {
+  $("phoneDialog").close();
+  settings.phoneName = null;
+  if (usesPhone()) settings.inputDevice = null;
+  push();
+  // The removed phone must not come back with the old code.
+  invoke("new_phone_code").catch(console.error);
+  await refreshDevices();
+};
+$("phoneClose").onclick = () => $("phoneDialog").close();
+$("phoneDialog").onclose = () => clearTimeout(phoneTimer);
+$("phoneNew").onclick = () => invoke("new_phone_code").then(drawPhone).catch((e) => { setText($("phoneText"), `${e}`); $("phoneText").classList.add("bad"); });
 
 /** The microphone name other apps see for a given output. */
 function micNameFor(output) {
@@ -1249,18 +1328,20 @@ async function tick() {
     try {
       levels = await invoke("get_levels");
       const ptt = levels.status.state === "running" && settings.pushToTalk && settings.talkKey;
-      const key = JSON.stringify([levels.status, ptt && [settings.talkKey.label, levels.talking], levels.recording, levels.preview != null, settings.muted]);
+      const key = JSON.stringify([levels.status, ptt && [settings.talkKey.label, levels.talking], levels.recording, levels.preview != null, settings.muted, usesPhone() && !levels.phone]);
       if (key !== shownStatus) {
         shownStatus = key;
         const [text, cls] = STATUS[levels.status.state];
         // Both keep going on other pages, so say so where it is always seen.
         const clip = levels.preview != null ? "Playing your clip" : levels.recording ? "Recording" : "";
         const silent = !ptt && settings.muted && levels.status.state === "running";
-        $("status").className = clip ? "waiting" : silent ? "error" : cls;
-        $("status").lastElementChild.textContent = clip || (ptt ? (levels.talking ? "Talking" : `Hold ${settings.talkKey.label} to talk`) : silent ? "Muted" : text);
+        const alone = levels.status.state === "running" && usesPhone() && !levels.phone;
+        $("status").className = clip || alone ? "waiting" : silent ? "error" : cls;
+        $("status").lastElementChild.textContent = clip || (alone ? "Waiting for your phone" : ptt ? (levels.talking ? "Talking" : `Hold ${settings.talkKey.label} to talk`) : silent ? "Muted" : text);
         renderNotice();
         renderRun();
       }
+      renderPhone();
       meter("inMeter", levels.inputDb);
       meter("outMeter", levels.outputDb);
       moveRun();

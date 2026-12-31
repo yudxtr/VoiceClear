@@ -33,6 +33,8 @@ pub struct Settings {
     /// Keeps speech equally loud when the user moves.
     pub auto_volume: bool,
     pub input_device: Option<String>,
+    /// What the user calls the phone they added as a microphone. Nothing if there is none.
+    pub phone_name: Option<String>,
     pub output_device: Option<String>,
     pub input_gain_db: f32,
     pub output_gain_db: f32,
@@ -71,6 +73,7 @@ impl Default for Settings {
             echo: Echo::default(),
             auto_volume: false,
             input_device: None,
+            phone_name: None,
             output_device: None,
             input_gain_db: 0.0,
             output_gain_db: 0.0,

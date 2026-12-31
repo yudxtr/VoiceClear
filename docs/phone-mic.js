@@ -11,8 +11,11 @@ class Mic extends AudioWorkletProcessor {
     this.count = 0;
     this.peak = 0;
   }
-  process([input]) {
+  process([input], [output]) {
     const sound = input[0];
+    // Far too quiet to hear. After 30 seconds of exact silence browsers save power with a timer
+    // instead of the real sound clock, and that runs too slowly while the page is hidden.
+    output[0].fill(1e-5);
     // No input at all while the browser holds the microphone back, for example during a phone call.
     for (let i = 0; i < 128; i++) {
       const v = Math.max(-1, Math.min(1, sound?.[i] ?? 0));

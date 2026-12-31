@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use tauri::menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, Wry};
+use voiceclear_engine::phone::PHONE;
 use voiceclear_engine::engine;
 use voiceclear_engine::presets;
 use voiceclear_engine::settings::Settings;
@@ -27,7 +28,7 @@ const TRIED: Duration = Duration::from_secs(5);
 /// And once more each time it has been running this long.
 const KEPT: Duration = Duration::from_secs(10 * 60);
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -53,6 +54,8 @@ struct Content {
     noise: u32,
     input: Option<String>,
     inputs: Vec<String>,
+    /// What the user calls their phone, if they added one.
+    phone: Option<String>,
 }
 
 impl Content {
@@ -78,9 +81,15 @@ impl Content {
 
         // Hearing its own output would make VoiceClear feed itself.
         let own = |name: &str| name.starts_with("CABLE Output") || name.contains("VB-Audio");
-        let inputs = inputs.iter().filter(|n| !own(n) || s.input_device.as_ref() == Some(n)).cloned().collect();
+        let mut inputs: Vec<String> =
+            inputs.iter().filter(|n| !own(n) || s.input_device.as_ref() == Some(n)).cloned().collect();
+        let in_use = s.input_device.as_deref() == Some(PHONE);
+        let phone = s.phone_name.clone().or_else(|| in_use.then(|| PHONE.into()));
+        if phone.is_some() {
+            inputs.push(PHONE.into());
+        }
         let noise = if s.noise.enabled { s.noise.strength.round() as u32 } else { 0 };
-        Self { update, muted: s.muted, preset: s.preset.clone(), top, all, noise, input: s.input_device.clone(), inputs }
+        Self { update, muted: s.muted, preset: s.preset.clone(), top, all, noise, input: s.input_device.clone(), inputs, phone }
     }
 
     /// The strengths to choose from, including the present one.
@@ -132,15 +141,12 @@ impl Content {
 
         let mic = Submenu::new(app, "Microphone", true)?;
         for name in &self.inputs {
-            mic.append(&check(format!("mic:{name}"), &label(name), self.input.as_ref() == Some(name))?)?;
+            let text = self.phone.as_ref().filter(|_| name == PHONE).unwrap_or(name);
+            mic.append(&check(format!("mic:{name}"), &label(text), self.input.as_ref() == Some(name))?)?;
         }
-        match &self.input {
-            Some(name) if !self.inputs.contains(name) => {
-                let gone = format!("{} (not connected)", label(name));
-                mic.append(&CheckMenuItem::new(app, gone, false, true, None::<&str>)?)?;
-            }
-            None if self.inputs.is_empty() => mic.append(&title("No microphone found")?)?,
-            _ => {}
+        if let Some(name) = self.input.as_ref().filter(|name| !self.inputs.contains(name)) {
+            let gone = format!("{} (not connected)", label(name));
+            mic.append(&CheckMenuItem::new(app, gone, false, true, None::<&str>)?)?;
         }
 
         let rest: [&dyn IsMenuItem<Wry>; 6] = [&voices, &line()?, &noise, &mic, &line()?, &item("quit", "Quit")?];
@@ -383,6 +389,13 @@ mod tests {
         let inputs = ["Mic".to_string(), "CABLE Output (VB-Audio Virtual Cable)".to_string()];
         let c = Content::new(&s, &BTreeMap::new(), &inputs, None);
         assert_eq!((c.noise, c.strengths()[..3].to_vec(), c.inputs), (85, vec![100, 90, 85], vec!["Mic".to_string()]));
+        // The phone is only there once it was added.
+        s.phone_name = Some("Galaxy".into());
+        let c = Content::new(&s, &BTreeMap::new(), &inputs, None);
+        assert_eq!((c.inputs, c.phone.as_deref()), (vec!["Mic".to_string(), PHONE.into()], Some("Galaxy")));
+        s.phone_name = None;
+        s.input_device = Some(PHONE.into());
+        assert_eq!(Content::new(&s, &BTreeMap::new(), &inputs, None).phone.as_deref(), Some(PHONE));
         set_noise(&mut s, 85);
         assert_eq!(s.preset, "Natural");
         set_noise(&mut s, 0);

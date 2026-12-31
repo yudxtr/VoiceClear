@@ -170,6 +170,7 @@ fn merge(old: Settings, now: &Settings) -> Settings {
     s.monitor = now.monitor.clone();
     s.echo.device = now.echo.device.clone();
     s.input_device = now.input_device.clone();
+    s.phone_name = now.phone_name.clone();
     s.output_device = now.output_device.clone();
     (s.enabled, s.muted) = (now.enabled, now.muted);
 

@@ -22,17 +22,19 @@ const load = () => {
 let mic = null; // { stream, context, node }
 let link = null; // the present connection
 let wanted = false, muted = false, pcMuted = false, live = false, retry = 0, tries = 0, awake = null;
+let heard = 0, silent = 0; // when the last sound came, and for how long the phone held the microphone back while the page was away
 
 function show(title, text) { if ($("title").textContent !== title) $("title").textContent = title; $("text").textContent = text; }
 function render() {
   $("mic").className = !wanted ? "" : muted ? "muted" : live ? "on" : "";
   $("mic").setAttribute("aria-label", !wanted ? "Connect" : muted ? "Turn the microphone on" : "Mute");
-  $("stop").hidden = !wanted;
+  $("stop").hidden = $("dark").hidden = !wanted;
+  $("tip").hidden = !wanted || silent < 2000;
   if (!wanted) return;
-  if (!live) show("Connecting…", tries < 2 ? "Looking for your PC." : "Cannot reach your PC. Check that both are on the same Wi-Fi, that VoiceClear is open and set to My phone, and that Windows Firewall lets it through. A VPN can also block it.");
+  if (!live) show("Connecting…", tries < 2 ? "Looking for your PC." : "Cannot reach your PC. Check that both are on the same Wi-Fi, that VoiceClear is open and uses your phone as the microphone, and that Windows Firewall lets it through. A VPN can also block it.");
   else if (muted) show("Muted on this phone", "Tap the button to talk again.");
   else if (pcMuted) show("Muted on your PC", "Turn the microphone on in VoiceClear.");
-  else show("Your PC hears you", "Tap the button to mute. Keep this page open and the screen on.");
+  else show("Your PC hears you", "Tap the button to mute. You can use other apps or turn the screen off if your phone allows it. If it does not, use Dark screen.");
 }
 
 /** What the PC would answer, made from the QR code, so no server has to pass it on. */
@@ -89,17 +91,24 @@ async function openMic() {
   mic = { stream, context };
   await context.audioWorklet.addModule("phone-mic.js");
   const node = new AudioWorkletNode(context, "mic", { numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
+  const track = stream.getAudioTracks()[0];
+  heard = Date.now();
   node.port.onmessage = ({ data: { data, peak } }) => {
+    const now = Date.now();
+    if (now - heard > 1000 || (track.muted && document.hidden)) silent += now - heard;
+    heard = now;
     $("mic").style.setProperty("--level", muted ? 0 : Math.min(1, peak * 2).toFixed(2));
     const to = link?.sound;
     // When the network is stuck, old sound is worth nothing.
     if (live && to?.readyState === "open" && to.bufferedAmount < 8000) to.send(data);
   };
   context.createMediaStreamSource(stream).connect(node);
-  // Without an output some browsers stop the node. It plays silence.
+  // Without an output some browsers stop the node.
   node.connect(context.destination);
   await context.resume();
-  stream.getAudioTracks()[0].onended = () => end("The microphone was stopped", "Tap to connect again.");
+  // Some phones stop these while the page is away. `back` puts right what this cannot.
+  context.onstatechange = () => { if (mic?.context === context && context.state !== "running") context.resume().catch(() => {}); };
+  track.onended = () => { if (!document.hidden) end("The microphone was stopped", "Tap to connect again."); };
 }
 
 async function stayAwake() {
@@ -107,7 +116,7 @@ async function stayAwake() {
 }
 
 async function begin() {
-  wanted = true; muted = false; tries = 0;
+  wanted = true; muted = false; tries = 0; silent = 0;
   render();
   show("Allow the microphone", "Your browser is asking to use it.");
   try { await openMic(); } catch (e) {
@@ -120,7 +129,36 @@ async function begin() {
   connect();
 }
 
+/** The page is in front again: starts whatever the phone stopped meanwhile. */
+async function back() {
+  if (!wanted || !mic) return;
+  stayAwake();
+  const now = mic;
+  now.context.resume().catch(() => {});
+  // Time for the microphone to come back by itself.
+  await new Promise((done) => setTimeout(done, 700));
+  if (!wanted || mic !== now || document.hidden) return;
+  if (now.stream.getAudioTracks()[0].readyState === "ended" || now.context.state !== "running" || Date.now() - heard > 600) {
+    silent += Date.now() - heard;
+    closeMic();
+    try { await openMic(); } catch (e) { console.error(e); return end("The microphone was stopped", "Tap to connect again."); }
+    if (!wanted) return closeMic();
+    mic.stream.getAudioTracks().forEach((t) => (t.enabled = !muted));
+  }
+  render();
+}
+
+/** A black page. It uses little battery, and phones do not pause a page that is in front. */
+function dark(on) {
+  if ($("night").hidden !== on) return;
+  $("night").hidden = !on;
+  $("page").inert = on;
+  if (on) { $("night").focus(); $("night").requestFullscreen?.().catch(() => {}); }
+  else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+
 function closeMic() {
+  if (mic) mic.context.onstatechange = null;
   mic?.stream.getTracks().forEach((t) => { t.onended = null; t.stop(); });
   mic?.context.close().catch(() => {});
   mic = null;
@@ -128,6 +166,7 @@ function closeMic() {
 
 function end(title = "Disconnected", text = "Tap to connect again.") {
   wanted = false;
+  dark(false);
   try { link?.talk.send("bye"); } catch { /* It was not open. */ }
   const old = link;
   link = null; live = false;
@@ -149,12 +188,16 @@ $("mic").onclick = () => {
   render();
 };
 $("stop").onclick = () => end();
-document.addEventListener("visibilitychange", () => { if (!document.hidden && wanted) { stayAwake(); mic?.context.resume(); } });
+$("dark").onclick = () => dark(true);
+$("night").ondblclick = () => dark(false);
+$("night").onkeydown = (e) => { if (["Enter", " ", "Escape"].includes(e.key)) { e.preventDefault(); dark(false); } };
+document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) dark(false); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) back(); });
 
 function start() {
   load();
   $("mic").disabled = !pc;
-  if (!pc) show("Scan the code first", "In VoiceClear on your PC, choose My phone as the microphone and scan the code with this phone's camera.");
+  if (!pc) show("Scan the code first", "In VoiceClear on your PC, press the phone button beside the microphone list and scan the code with this phone's camera.");
 }
 addEventListener("hashchange", () => { if (wanted) end(); start(); show("Tap to connect", "This is a new code."); });
 if (!window.isSecureContext || !navigator.mediaDevices || !window.RTCPeerConnection || !window.AudioWorkletNode) {

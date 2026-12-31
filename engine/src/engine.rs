@@ -24,6 +24,7 @@ use serde::Serialize;
 use crate::chain::{Chain, FrameStats};
 use crate::dsp::{db_to_gain, gain_to_db};
 use crate::echo::{Aligner, EchoCanceller, Stamp};
+use crate::phone::{keep_going, PhoneInput, PHONE};
 use crate::resample::Resampler;
 use crate::settings::Settings;
 use crate::{HOP, SAMPLE_RATE};
@@ -76,6 +77,8 @@ pub struct Snapshot {
     pub preview: Option<f32>,
     /// Ids of the soundboard sounds playing now.
     pub playing: Vec<String>,
+    /// Whether a phone is connected.
+    pub phone: bool,
 }
 
 #[derive(Serialize, Clone, Debug)]
@@ -159,6 +162,7 @@ fn mix_sounds(playing: &mut Vec<Playing>, volumes: &HashMap<String, f32>, out: &
 }
 
 struct Shared {
+    phone: Arc<PhoneInput>,
     studio: Studio,
     settings: Mutex<Settings>,
     version: AtomicU64,
@@ -170,7 +174,7 @@ struct Shared {
     recent: Mutex<Vec<f32>>,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -182,6 +186,7 @@ pub struct Engine {
 impl Engine {
     pub fn start(settings: Settings) -> Self {
         let shared = Arc::new(Shared {
+            phone: Arc::default(),
             studio: Studio::default(),
             settings: Mutex::new(settings),
             version: AtomicU64::new(1),
@@ -202,6 +207,11 @@ impl Engine {
 
     pub fn settings(&self) -> Settings {
         lock(&self.shared.settings).clone()
+    }
+
+    /// Where the sound of a phone goes in.
+    pub fn phone(&self) -> &Arc<PhoneInput> {
+        &self.shared.phone
     }
 
     pub fn update(&self, settings: Settings) {
@@ -344,6 +354,7 @@ impl Engine {
                 .load(Relaxed)
                 .then(|| studio.preview_at.load(Relaxed) as f32 / SAMPLE_RATE as f32),
             playing: if live { lock(&studio.playing).iter().map(|p| p.id.clone()).collect() } else { Vec::new() },
+            phone: self.shared.phone.connected(),
             status,
         }
     }
@@ -459,8 +470,8 @@ fn supervise(shared: &Arc<Shared>) {
                 worker = None;
             }
             let opened = match &worker {
-                Some(w) => Session::open(w, &settings, &shared.studio),
-                None => Worker::start(shared).and_then(|w| Session::open(worker.insert(w), &settings, &shared.studio)),
+                Some(w) => Session::open(w, &settings, shared),
+                None => Worker::start(shared).and_then(|w| Session::open(worker.insert(w), &settings, shared)),
             };
             match opened {
                 Ok(s) => {
@@ -562,6 +573,8 @@ struct Session {
     fault: Arc<Mutex<Option<String>>>,
     dsp: Thread,
     echo_problem: Option<String>,
+    /// Only while the phone is the microphone.
+    phone: Option<Arc<PhoneInput>>,
 }
 
 fn find(host: &cpal::Host, usable: fn(&Device) -> bool, name: &str, role: &str) -> Result<Device> {
@@ -584,18 +597,19 @@ fn optional<T>(r: Result<T>, required: bool) -> Result<Option<T>> {
 }
 
 impl Session {
-    fn open(worker: &Worker, s: &Settings, studio: &Studio) -> Result<Self> {
+    fn open(worker: &Worker, s: &Settings, shared: &Shared) -> Result<Self> {
         let host = cpal::default_host();
         let fault = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
 
-        let input = match &s.input_device {
-            Some(n) => find(&host, is_input, n, "Microphone")?,
-            None => host.default_input_device().context("No microphone found")?,
+        let input = match s.input_device.as_deref() {
+            Some(PHONE) => None,
+            Some(n) => Some(find(&host, is_input, n, "Microphone")?),
+            None => Some(host.default_input_device().context("No microphone found")?),
         };
         let out_name = s.output_device.as_deref().context("No output selected")?;
         let output = find(&host, is_output, out_name, "Output")?;
-        let monitor = if needs_headphones(s, studio) {
+        let monitor = if needs_headphones(s, &shared.studio) {
             let found = match &s.monitor.device {
                 Some(n) => find(&host, is_output, n, "Listen-back device"),
                 None => host.default_output_device().context("No headphones found"),
@@ -611,9 +625,9 @@ impl Session {
             None
         };
         let dsp = worker.thread.thread().clone();
-        let mut session = Self { _streams: Vec::new(), stop, fault, dsp, echo_problem: None };
+        let mut session = Self { _streams: Vec::new(), stop, fault, dsp, echo_problem: None, phone: None };
 
-        let (stream, sink) = open_output(&output, &session.fault)
+        let (stream, mut sink) = open_output(&output, &session.fault)
             .with_context(|| format!("Could not open output \"{out_name}\""))?;
         session._streams.push(stream);
         let monitor = match monitor {
@@ -628,7 +642,12 @@ impl Session {
         };
         // Echo removal must never stop the voice itself either.
         let clock = Clock::default();
-        let speakers = s.echo.enabled.then(|| open_speakers(&host, s, out_name, &clock, &session.fault));
+        let speakers = s.echo.enabled.then(|| {
+            if input.is_none() {
+                bail!("Echo removal needs a microphone on this PC, so it is off while you use your phone");
+            }
+            open_speakers(&host, s, out_name, &clock, &session.fault)
+        });
         let speakers = match speakers {
             Some(Ok((stream, capture))) => {
                 session._streams.push(stream);
@@ -641,11 +660,23 @@ impl Session {
             }
             None => None,
         };
-        let config = input.default_input_config().context("Could not open microphone")?;
-        let stamped = speakers.is_some().then_some(&clock);
-        let (stream, mic) = open_input(&input, config, "Microphone", Some(session.dsp.clone()), stamped, &session.fault)
-            .context("Could not open microphone")?;
-        session._streams.push(stream);
+        let mic = if let Some(input) = input {
+            let config = input.default_input_config().context("Could not open microphone")?;
+            let stamped = speakers.is_some().then_some(&clock);
+            let (stream, mic) =
+                open_input(&input, config, "Microphone", Some(session.dsp.clone()), stamped, &session.fault)
+                    .context("Could not open microphone")?;
+            session._streams.push(stream);
+            mic
+        } else {
+            let phone = shared.phone.clone();
+            let mic = phone.open(session.dsp.clone());
+            session.phone = Some(phone.clone());
+            let stop = session.stop.clone();
+            thread::Builder::new().name("voiceclear-phone-pace".into()).spawn(move || keep_going(phone, stop))?;
+            sink.expect_uneven_arrival();
+            mic
+        };
 
         let io = Io { mic, speakers, output: sink, monitor };
         let job = Job { io, stop: session.stop.clone(), fault: session.fault.clone() };
@@ -665,6 +696,9 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.stop.store(true, Relaxed);
         self._streams.clear();
+        if let Some(phone) = &self.phone {
+            phone.close();
+        }
         self.dsp.unpark();
     }
 }
@@ -693,7 +727,7 @@ pub(crate) struct Capture {
     pub(crate) samples: Consumer<f32>,
     /// When each group of samples was recorded and how long it is. Only filled if a [`Clock`]
     /// was given, and always after the samples themselves.
-    stamps: Consumer<(Stamp, usize)>,
+    pub(crate) stamps: Consumer<(Stamp, usize)>,
     pub(crate) rate: u32,
 }
 
@@ -918,6 +952,9 @@ struct Sink {
     rate: f32,
     /// Queue length to aim for, in samples. Grows a little after each dropout.
     target: f32,
+    /// How far the target may grow, and how much more than the target may be queued.
+    most: f32,
+    spare: f32,
     level: f32,
     seen_dry: u32,
 }
@@ -932,9 +969,19 @@ impl Sink {
             scratch: Vec::with_capacity(HOP * 5),
             rate: rate as f32,
             target,
+            most: rate as f32 * 0.06,
+            spare: rate as f32 * 0.03,
             level: target,
             seen_dry: 0,
         }
+    }
+
+    /// Wi-Fi delivers sound in bursts, so keep more of it ready.
+    fn expect_uneven_arrival(&mut self) {
+        self.target = self.rate * 0.06;
+        self.level = self.target;
+        self.most = self.rate * 0.15;
+        self.spare = self.rate * 0.06;
     }
 
     fn queued(&self) -> usize {
@@ -951,14 +998,14 @@ impl Sink {
         let dropouts = dry.wrapping_sub(self.seen_dry);
         if dropouts > 0 {
             self.seen_dry = dry;
-            self.target = (self.target + self.rate * 0.005).min(self.rate * 0.06);
+            self.target = (self.target + self.rate * 0.005).min(self.most);
             self.level = self.target;
         }
 
         self.scratch.clear();
         self.resampler.process(frame, &mut self.scratch);
         let queued = self.queued() as f32;
-        if queued < self.target + self.rate * 0.03 {
+        if queued < self.target + self.spare {
             for v in &self.scratch {
                 let _ = self.tx.push(*v);
             }

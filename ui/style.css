@@ -367,3 +367,19 @@ dialog label { gap: 6px; }
   .tabs button, .lit span { padding: 10px 11px; gap: 7px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+#phoneDialog { width: min(660px, calc(100vw - 40px)); }
+#phoneDialog[open] { display: grid; gap: 14px; }
+.scan { display: flex; gap: 20px; align-items: center; }
+.scan ol { margin: 0; padding-left: 20px; display: grid; gap: 10px; }
+/* Always dark on white, because many cameras cannot read it the other way round. */
+#phoneCode { width: 264px; height: 264px; flex: none; background: #fff; border-radius: 12px; }
+#phoneCode path { fill: #000; shape-rendering: crispEdges; }
+@media (max-width: 560px) { .scan { flex-direction: column; } }
+.pick { display: flex; gap: 8px; min-width: 0; }
+.pick select { flex: 1; min-width: 0; }
+#phoneAdd { flex: none; width: 40px; padding: 0; display: grid; place-items: center; }
+#phoneAdd svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#phoneAdd.on { color: var(--voice); border-color: color-mix(in srgb, var(--voice) 45%, var(--line)); }
+#phoneDialog .named { display: flex; align-items: center; gap: 12px; }
+#phoneDialog .named input { flex: 1; min-width: 0; }

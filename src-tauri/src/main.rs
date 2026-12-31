@@ -5,6 +5,7 @@ mod cable;
 mod indicator;
 mod link;
 mod listeners;
+mod phone;
 mod share;
 mod startup;
 mod tray;
@@ -24,6 +25,7 @@ use tauri::{Theme, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 use voiceclear_engine::engine::{self, Devices, Engine, Snapshot};
 use voiceclear_engine::hotkeys::{self, Action, Hotkeys};
+use voiceclear_engine::phone::{LONGEST_NAME, PHONE};
 use voiceclear_engine::presets::{self, Preset};
 use voiceclear_engine::settings::{Settings, ShowIndicator, Sound, Voice};
 use voiceclear_engine::sounds;
@@ -154,6 +156,10 @@ impl Look {
 fn accept(mut settings: Settings, now: &Settings) -> Settings {
     // Without a key there would be no way to talk.
     settings.push_to_talk &= settings.talk_key.is_some();
+    settings.phone_name = settings.phone_name.map(|name| {
+        let name: String = name.trim().chars().filter(|c| !c.is_control()).take(LONGEST_NAME).collect();
+        if name.is_empty() { PHONE.into() } else { name }
+    });
     // The window may not have heard yet that an app started or stopped listening. Its voice is
     // then an old one, which must not come back.
     let by = |s: &Settings| s.before_app.as_ref().map(|b| (b.app.clone(), b.preset.clone()));
@@ -413,7 +419,7 @@ async fn list_devices() -> Result<Devices, String> {
 #[tauri::command]
 fn open_help(app: AppHandle, page: &str) -> Result<(), String> {
     let url = match page {
-        "cable" => "https://vb-audio.com/Cable/",
+        "cable" => "https://www.vb-cable.com",
         "sound" => "ms-settings:sound",
         "micPrivacy" => "ms-settings:privacy-microphone",
         "website" => "https://yudxtr.github.io/VoiceClear/",
@@ -506,6 +512,7 @@ fn main() {
         .manage(cable::Cable::default())
         .manage(link::Links::default())
         .manage(backup::Picked::default())
+        .manage(phone::Phone::default())
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("settings.json");
             let first_run = !file.exists();
@@ -547,6 +554,9 @@ fn main() {
 
             let handle = app.handle().clone();
             std::thread::spawn(move || listeners::watch(&handle));
+
+            let handle = app.handle().clone();
+            std::thread::spawn(move || phone::watch(&handle));
 
             // Dragging a slider changes settings many times a second, so save on a timer.
             let handle = app.handle().clone();
@@ -593,6 +603,8 @@ fn main() {
             backup::pick_backup,
             backup::restore_backup,
             listeners::list_apps,
+            phone::get_phone,
+            phone::new_phone_code,
             cable::get_cable,
             cable::install_cable,
             cable::check_cable,

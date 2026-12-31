@@ -22,6 +22,8 @@ recording yourself.
 - **17 presets**, including Deep voice, Radio host, Podcast, Laptop mic fix and Monster. Save your
   own and share them as files
 - **Tune to my voice**: read aloud for 10 seconds and get presets made for your voice and mic
+- **Your phone as the microphone**: scan a QR code and your phone's browser sends its mic to your PC.
+  No app to install, and nothing leaves your own network
 - **Record and compare**: hear presets on a recording of yourself before others do
 - **Save recordings** of up to two minutes, with your filters, as WAV files
 - **A voice for each app**: for example Radio host in OBS and Podcast in Zoom. The voice changes
@@ -74,6 +76,13 @@ tray icon's menu.
   this off in Settings. Your voice and settings are never sent.
 - The mute sign cannot appear over games in exclusive full screen. Borderless mode shows it.
 - Use headphones with **Hear yourself**, or your speakers will feed back.
+- To use your phone as the microphone, connect it to the same Wi-Fi or router as your PC, then press
+  the phone button beside the microphone list. If Windows asks about the network, allow VoiceClear.
+  A VPN or a guest network can block it.
+- Some phones pause the microphone when the browser is minimized or the screen is off. Set the
+  browser's battery use to **Unrestricted**, or press **Dark screen** on the page: the screen goes black
+  and the microphone stays on.
+- Anyone who has your phone code can connect while on your network. Make a new code to shut them out.
 - If two apps with their own voice use a microphone at once, the one that started last wins. A
   voice you pick by hand meanwhile stays.
 - VoiceClear asks Windows once a second which apps use a microphone, only if you chose a voice for
