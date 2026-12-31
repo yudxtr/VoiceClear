@@ -553,6 +553,9 @@ fn main() {
             std::thread::spawn(move || tray::watch(&handle));
 
             let handle = app.handle().clone();
+            std::thread::spawn(move || tray::add_again(&handle));
+
+            let handle = app.handle().clone();
             std::thread::spawn(move || listeners::watch(&handle));
 
             let handle = app.handle().clone();

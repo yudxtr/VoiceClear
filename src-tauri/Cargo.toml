@@ -1,6 +1,6 @@
 [package]
 name = "voiceclear"
-version = "1.7.0"
+version = "1.7.1"
 authors = ["RED-JO"]
 edition = "2021"
 license = "MIT"

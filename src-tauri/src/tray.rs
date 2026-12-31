@@ -15,8 +15,11 @@ use voiceclear_engine::phone::PHONE;
 use voiceclear_engine::engine;
 use voiceclear_engine::presets;
 use voiceclear_engine::settings::Settings;
+use windows_sys::w;
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetGUIThreadInfo, GUITHREADINFO, GUI_INMENUMODE, GUI_POPUPMENUMODE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetGUIThreadInfo, RegisterWindowMessageW, SendMessageW, GUITHREADINFO, GUI_INMENUMODE, GUI_POPUPMENUMODE,
+};
 
 use crate::{show_window, toggle_mute, update, use_preset, App};
 
@@ -334,6 +337,24 @@ fn show(app: &AppHandle, content: Content) {
     match made {
         Ok(()) => *lock(&tray.shown) = Some(content),
         Err(e) => log::warn!("could not make the tray menu: {e}"),
+    }
+}
+
+/// Adds the icon again a few times after the start. When the app starts with Windows, the taskbar, or
+/// a program that replaces it, may not be ready for the first time and never show the icon.
+pub fn add_again(app: &AppHandle) {
+    for wait in [5, 15, 40] {
+        std::thread::sleep(Duration::from_secs(wait));
+        let Some(icon) = app.tray_by_id(ID) else { return };
+        let done = icon.with_inner_tray_icon(|icon| {
+            if !menu_is_open() {
+                // What Windows sends when the taskbar has started again. The icon answers by adding itself.
+                unsafe { SendMessageW(icon.window_handle() as _, RegisterWindowMessageW(w!("TaskbarCreated")), 0, 0) };
+            }
+        });
+        if let Err(e) = done {
+            log::warn!("could not add the tray icon again: {e}");
+        }
     }
 }
 
