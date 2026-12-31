@@ -32,7 +32,9 @@ recording yourself.
 - **Soundboard** for MP3, WAV, OGG, FLAC and M4A files, or for sounds from a link, with
   [yt-dlp](https://github.com/yt-dlp/yt-dlp). Trim any sound to the
   part you want
-- **Hotkeys** for mute, push-to-talk, each sound and each preset, which also work inside games
+- **Hotkeys** for mute, push-to-talk, each sound, stopping all sounds and each preset, which also
+  work inside games
+- **Backup** of your settings, presets, hotkeys and sounds in one file, for a new PC
 - **Mute sign**: a small sign on the screen shows when you are muted
 - **Starts with Windows** with your last settings, with the window open or just in the tray
 - **Quick changes from the tray**: right-click the icon near the clock for your most used voices,

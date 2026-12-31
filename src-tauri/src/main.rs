@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod backup;
 mod cable;
 mod indicator;
 mod link;
@@ -18,7 +19,8 @@ use std::time::{Duration, Instant, SystemTime};
 use tauri::ipc::{InvokeBody, Request, Response};
 use indicator::Sign;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State};
-use tauri::{WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
+use tauri::window::Color;
+use tauri::{Theme, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 use voiceclear_engine::engine::{self, Devices, Engine, Snapshot};
 use voiceclear_engine::hotkeys::{self, Action, Hotkeys};
@@ -53,7 +55,11 @@ impl App {
         if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '.') || id.starts_with('.') {
             return Err("unknown sound".into());
         }
-        Ok(self.file.with_file_name("sounds").join(id))
+        Ok(self.sounds_folder().join(id))
+    }
+
+    fn sounds_folder(&self) -> PathBuf {
+        self.file.with_file_name("sounds")
     }
 
     /// Writes the settings if they changed since the last write.
@@ -101,8 +107,47 @@ fn get_presets() -> Vec<Preset> {
 }
 
 #[tauri::command]
-fn set_settings(app: State<App>, settings: Settings) {
-    app.engine.update(accept(settings, &app.engine.settings()));
+fn set_settings(window: WebviewWindow, app: State<App>, settings: Settings) {
+    let now = app.engine.settings();
+    if settings.theme != now.theme {
+        show_look(&window, &settings.theme);
+    }
+    app.engine.update(accept(settings, &now));
+}
+
+fn show_look(window: &WebviewWindow, theme: &str) {
+    let look = Look::of(theme);
+    let _ = window.set_theme(Some(look.title_bar()));
+    let _ = window.set_background_color(Some(look.background));
+}
+
+/// What Windows needs to know about a theme. The rest of its colours are in style.css.
+struct Look {
+    name: &'static str,
+    light: bool,
+    /// Shown until the page has loaded.
+    background: Color,
+}
+
+const LOOKS: [Look; 8] = [
+    Look { name: "studio", light: false, background: Color(0x10, 0x13, 0x15, 255) },
+    Look { name: "midnight", light: false, background: Color(0x0a, 0x0f, 0x1e, 255) },
+    Look { name: "nebula", light: false, background: Color(0x11, 0x0c, 0x1c, 255) },
+    Look { name: "sunset", light: false, background: Color(0x1a, 0x10, 0x13, 255) },
+    Look { name: "volt", light: false, background: Color(0, 0, 0, 255) },
+    Look { name: "redjo", light: false, background: Color(0x0d, 0x09, 0x09, 255) },
+    Look { name: "daylight", light: true, background: Color(0xf1, 0xf4, 0xf2, 255) },
+    Look { name: "cloud", light: true, background: Color(0xee, 0xf0, 0xfa, 255) },
+];
+
+impl Look {
+    fn of(name: &str) -> &'static Look {
+        LOOKS.iter().find(|l| l.name == name).unwrap_or(&LOOKS[0])
+    }
+
+    fn title_bar(&self) -> Theme {
+        if self.light { Theme::Light } else { Theme::Dark }
+    }
 }
 
 /// Checks the settings from the window against those in use.
@@ -338,6 +383,7 @@ fn watch_hotkeys(app: &AppHandle) {
         for action in keys.poll(hotkeys::is_down, Instant::now()) {
             match action {
                 Action::ToggleMute => toggle_mute(app),
+                Action::StopSounds => state.engine.stop_sounds(),
                 Action::Talk(on) => {
                     talking = on;
                     state.engine.set_talking(on);
@@ -392,7 +438,14 @@ fn show_window(app: &AppHandle) {
         if let Some(w) = app.get_webview_window("main") {
             show(&w);
         } else if let Some(config) = app.config().app.windows.first() {
-            match WebviewWindowBuilder::from_config(&app, config).and_then(|b| b.build()) {
+            let look = Look::of(&app.state::<App>().engine.settings().theme);
+            let window = WebviewWindowBuilder::from_config(&app, config).and_then(|b| {
+                b.theme(Some(look.title_bar()))
+                    .background_color(look.background)
+                    .initialization_script(format!("window.THEME = '{}'", look.name))
+                    .build()
+            });
+            match window {
                 Ok(w) => {
                     restore_place(&app, &w);
                     show(&w);
@@ -452,6 +505,7 @@ fn main() {
         .manage(update::Updates::default())
         .manage(cable::Cable::default())
         .manage(link::Links::default())
+        .manage(backup::Picked::default())
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("settings.json");
             let first_run = !file.exists();
@@ -535,6 +589,9 @@ fn main() {
             share::export_preset,
             share::import_preset,
             share::save_clip,
+            backup::save_backup,
+            backup::pick_backup,
+            backup::restore_backup,
             listeners::list_apps,
             cable::get_cable,
             cable::install_cable,
@@ -557,6 +614,21 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_theme_is_complete() {
+        let (css, js) = (include_str!("../../ui/style.css"), include_str!("../../ui/app.js"));
+        for Look { name, light, background: Color(r, g, b, _) } in &LOOKS {
+            let rules: String = css.split("\n[data-theme=").chain(css.split("\n:root, [data-theme="))
+                .filter(|r| r.starts_with(&format!("{name}]"))).map(|r| r.split('}').next().unwrap()).collect();
+            let short = if r == g && g == b && r % 17 == 0 { format!("--bg: #{:x}{:x}{:x};", r / 17, g / 17, b / 17) } else { String::new() };
+            assert!(rules.contains(&format!("--bg: #{r:02x}{g:02x}{b:02x};")) || !short.is_empty() && rules.contains(&short), "{name}");
+            assert_eq!(*light, name == &"daylight" || name == &"cloud");
+            assert!(js.contains(&format!("[\"{name}\", ")), "{name} is not offered");
+        }
+        assert_eq!(js.split("const THEMES = [").nth(1).unwrap().split("];").next().unwrap().matches("[\"").count(), LOOKS.len());
+        assert_eq!(Look::of("gone").name, "studio");
+    }
 
     #[test]
     fn the_sign_shows_what_others_hear() {

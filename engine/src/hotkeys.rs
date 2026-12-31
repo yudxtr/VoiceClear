@@ -13,6 +13,7 @@ const TALK_TAIL: Duration = Duration::from_millis(250);
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
     ToggleMute,
+    StopSounds,
     Talk(bool),
     Sound(String),
     Preset(String),
@@ -42,6 +43,7 @@ impl Hotkeys {
     pub fn configure(&mut self, s: &Settings) {
         let mut wanted = Vec::new();
         wanted.extend(s.mute_key.clone().map(|k| (k, Action::ToggleMute)));
+        wanted.extend(s.stop_key.clone().map(|k| (k, Action::StopSounds)));
         if s.push_to_talk {
             wanted.extend(s.talk_key.clone().map(|k| (k, Action::Talk(true))));
         }
@@ -133,6 +135,7 @@ mod tests {
     fn keys_trigger_once_per_press_and_talk_while_held() {
         let s = Settings {
             mute_key: key(0x78, false),
+            stop_key: key(0x77, false),
             push_to_talk: true,
             talk_key: key(5, false),
             sounds: vec![
@@ -160,6 +163,8 @@ mod tests {
         assert_eq!(at(70, &[CTRL, 0x31]), vec![Action::Sound("b".into())]);
         assert_eq!(at(72, &[0x79]), vec![Action::Preset("Monster".into())]);
         assert_eq!(at(74, &[0x79]), vec![]);
+        assert_eq!(at(76, &[0x77]), vec![Action::StopSounds]);
+        assert_eq!(at(78, &[0x77]), vec![]);
         // Holding another key, such as Shift to sprint, does not get in the way of talking.
         assert_eq!(at(80, &[5, SHIFT]), vec![Action::Talk(true)]);
         assert_eq!(at(900, &[5]), vec![]);

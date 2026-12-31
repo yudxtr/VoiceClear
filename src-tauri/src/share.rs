@@ -9,8 +9,8 @@ use voiceclear_engine::settings::SavedPreset;
 use voiceclear_engine::{export, presets, SAMPLE_RATE};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::Controls::Dialogs::{
-    CommDlgExtendedError, GetSaveFileNameW, OFN_EXPLORER, OFN_HIDEREADONLY, OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT,
-    OPENFILENAMEW,
+    CommDlgExtendedError, GetOpenFileNameW, GetSaveFileNameW, OFN_EXPLORER, OFN_FILEMUSTEXIST, OFN_HIDEREADONLY,
+    OFN_NOCHANGEDIR, OFN_OVERWRITEPROMPT, OPENFILENAMEW,
 };
 
 use crate::App;
@@ -51,7 +51,16 @@ fn file_name(name: &str, extension: &str) -> String {
 }
 
 /// The Windows "Save as" dialog. Returns `None` if the user cancels.
-fn ask_where(owner: isize, title: &str, kind: &str, extension: &str, suggestion: &str) -> Result<Option<PathBuf>, String> {
+pub fn ask_where(owner: isize, title: &str, kind: &str, extension: &str, suggestion: &str) -> Result<Option<PathBuf>, String> {
+    ask(owner, title, kind, extension, suggestion, true)
+}
+
+/// The Windows "Open" dialog. Returns `None` if the user cancels.
+pub fn ask_which(owner: isize, title: &str, kind: &str, extension: &str) -> Result<Option<PathBuf>, String> {
+    ask(owner, title, kind, extension, "", false)
+}
+
+fn ask(owner: isize, title: &str, kind: &str, extension: &str, suggestion: &str, save: bool) -> Result<Option<PathBuf>, String> {
     let wide = |s: &str| s.encode_utf16().collect::<Vec<u16>>();
     let mut path = vec![0u16; 4096];
     let suggestion = wide(suggestion);
@@ -67,11 +76,11 @@ fn ask_where(owner: isize, title: &str, kind: &str, extension: &str, suggestion:
     ask.lpstrInitialDir = null();
     ask.lpstrTitle = title.as_ptr();
     ask.lpstrDefExt = extension.as_ptr();
-    ask.Flags = OFN_EXPLORER | OFN_OVERWRITEPROMPT | OFN_HIDEREADONLY | OFN_NOCHANGEDIR;
-    if unsafe { GetSaveFileNameW(&mut ask) } == 0 {
+    ask.Flags = OFN_EXPLORER | OFN_HIDEREADONLY | OFN_NOCHANGEDIR | if save { OFN_OVERWRITEPROMPT } else { OFN_FILEMUSTEXIST };
+    if unsafe { if save { GetSaveFileNameW(&mut ask) } else { GetOpenFileNameW(&mut ask) } } == 0 {
         return match unsafe { CommDlgExtendedError() } {
             0 => Ok(None),
-            e => Err(format!("Windows could not open the save dialog (error {e})")),
+            e => Err(format!("Windows could not open the file dialog (error {e})")),
         };
     }
     let end = path.iter().position(|c| *c == 0).unwrap_or(path.len());

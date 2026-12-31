@@ -226,7 +226,7 @@ main { overflow-x: clip; }
     <div>
       <p class="lede">Join your meetings, calls and games freely. VoiceClear cleans your mic with AI, shapes your voice, and works as a virtual mic in Zoom, Teams, Discord, OBS or any other app.</p>
       <a class="button" data-download href="https://github.com/yudxtr/VoiceClear/releases/latest">Download for Windows</a>
-      <small><span id="version">Version 1.5.0, 15 MB.</span> Free and open source.</small>
+      <small><span id="version">Version 1.6.0, 15 MB.</span> Free and open source.</small>
     </div>
   </div>
 
@@ -347,13 +347,12 @@ main { overflow-x: clip; }
   <!-- The script below replaces this with the newest GitHub release. What is written here only shows if GitHub cannot be reached. -->
   <section class="wrap split" id="new">
     <div class="intro">
-      <h2>What's new in <span id="newVersion">1.5.0</span></h2>
+      <h2>What's new in <span id="newVersion">1.6.0</span></h2>
       <p><span id="newDate"></span> <a id="newLink" href="https://github.com/yudxtr/VoiceClear/releases">See all versions</a></p>
     </div>
     <ul class="news" id="news">
-      <li>Add sounds to your soundboard from a link, for example from YouTube or YouTube Music, and give them a name</li>
-      <li>Trim any sound to the part you want, down to a tenth of a second, and change it later</li>
-      <li>Use whole songs: sounds can last up to 10 minutes instead of 2</li>
+      <li>Set a key that stops all soundboard sounds at once, also from inside a game</li>
+      <li>Save your settings, presets, hotkeys and sounds in one backup file, and restore them on a new PC or after reinstalling Windows</li>
     </ul>
   </section>
 
@@ -371,6 +370,7 @@ main { overflow-x: clip; }
     <details><summary>Windows warns me about the setup file. Is that normal?</summary><p>Yes. The file is not code-signed, so Windows does not recognise who made it. The full source code is on GitHub, and each release lists a SHA-256 checksum so you can check your download.</p></details>
     <details><summary>I can't hear my PC after installing VB-CABLE</summary><p>Windows may have switched its sound output to the cable. Open Windows sound settings and set the output back to your headphones or speakers.</p></details>
     <details><summary>How do I add a sound from YouTube?</summary><p>Open Soundboard and click Set up yt-dlp. VoiceClear gets this free program for you, or uses the copy you already have. Then paste a link, give it a name if you like, and trim it. If YouTube blocks the download and you use a VPN, turn it off and try again. Only add sounds you are allowed to use.</p></details>
+    <details><summary>How do I move my settings to a new PC?</summary><p>Open Settings and click Save a backup. The file holds your settings, presets, hotkeys and sounds. On the new PC, install VoiceClear, click Restore and pick that file. Then choose your microphone, because each PC keeps its own.</p></details>
     <details><summary>My hotkeys don't work in one game</summary><p>That game is probably running as administrator. Run VoiceClear as administrator too, and the hotkeys will work there.</p></details>
     <details><summary>How do I close it completely?</summary><p>Closing the window keeps your mic working from the system tray. To stop VoiceClear, right-click its tray icon and choose Quit.</p></details>
     <details><summary>Does it work on Mac or Linux?</summary><p>No, VoiceClear is for Windows only.</p></details>

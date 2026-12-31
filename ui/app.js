@@ -37,6 +37,51 @@ function change(path, value) {
   push();
 }
 
+// ---------------------------------------------------------------- themes
+
+const THEMES = [
+  ["studio", "Studio", "Graphite and mint"], ["midnight", "Midnight", "Navy and sky blue"],
+  ["nebula", "Nebula", "Violet with a pink glow"], ["sunset", "Sunset", "Plum and warm orange"],
+  ["volt", "Volt", "Pure black and lime"], ["redjo", "RED-JO", "Black with a red glow"],
+  ["daylight", "Daylight", "Light and green"], ["cloud", "Cloud", "Light and indigo"],
+];
+let themeNow = document.documentElement.dataset.theme;
+/** The theme's colours, for what is drawn on a canvas. */
+let ink;
+function readInk() {
+  const css = getComputedStyle(document.documentElement);
+  ink = Object.fromEntries(["voice", "text", "soft", "line", "well", "hot"].map((k) => {
+    const c = css.getPropertyValue(`--${k}`).trim();
+    return [k, c.length === 4 ? c.replace(/\w/g, "$&$&") : c];
+  }));
+}
+readInk();
+function showTheme(name) {
+  document.documentElement.dataset.theme = themeNow = name;
+  readInk();
+  drawCurve();
+  drawSign();
+}
+/** Opens the new theme as a circle that grows from its card. */
+function pickTheme(name, card) {
+  if (name === themeNow) return;
+  themeNow = name;
+  const box = card.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;
+  if (calm) showTheme(name);
+  else document.startViewTransition(() => showTheme(themeNow)).ready.then(() => document.documentElement.animate(
+    { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))}px at ${x}px ${y}px)`] },
+    { duration: 520, easing: "cubic-bezier(.4,0,.2,1)", pseudoElement: "::view-transition-new(root)" },
+  )).catch(() => {}); // Another theme was picked before this one had opened.
+  change("theme", name);
+}
+$("themes").append(...THEMES.map(([id, name, about]) => {
+  const card = document.createElement("label");
+  card.className = "theme"; card.dataset.theme = id;
+  card.innerHTML = `<input type="radio" name="theme" value="${id}"><span class="view" aria-hidden="true"><svg viewBox="0 0 200 60"><path d="M10 24v12M25 15v30M40 6v48M55 19v22M70 26v8M85 12v36M100 3v54M115 17v26M130 9v42M145 22v16M160 13v34M175 20v20M190 26v8"/></svg><span class="bit"><i></i><i></i><i></i><i></i></span></span><b>${name}</b><small>${about}</small><svg class="tick" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.500l5 5 9-10"/></svg>`;
+  card.firstChild.onchange = () => pickTheme(id, card);
+  return card;
+}));
+
 // ---------------------------------------------------------------- presets
 
 const VOICE = ["noise", "lowCut", "gate", "depth", "eq", "deEsser", "compressor", "effect"];
@@ -272,6 +317,8 @@ function render() {
     b.setAttribute("aria-checked", on);
     b.tabIndex = on ? 0 : -1;
   }
+  if (settings.theme !== themeNow) showTheme(settings.theme);
+  for (const c of $("themes").children) c.firstChild.checked = c.dataset.theme === themeNow;
   $("effectAmount").hidden = settings.effect.kind === "none";
   $("signShow").value = settings.indicator.show;
   $("signCorner").value = settings.indicator.corner;
@@ -507,11 +554,11 @@ function drawCurve() {
     ctx.moveTo(0, h);
     s.forEach((db, i) => ctx.lineTo(((i + 0.5) / s.length) * w, h - clamp((db + 85) / 80, 0, 1) * h));
     ctx.lineTo(w, h);
-    ctx.fillStyle = "#6fd6b226";
+    ctx.fillStyle = ink.voice + "26";
     ctx.fill();
   }
-  ctx.fillStyle = "#77828b";
-  ctx.strokeStyle = "#242a2f";
+  ctx.fillStyle = ink.soft;
+  ctx.strokeStyle = ink.line;
   for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
     const x = Math.round(xOf(f, w)) + 0.5;
     ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
@@ -519,7 +566,7 @@ function drawCurve() {
   }
   for (const db of [-12, -6, 0, 6, 12]) {
     const y = Math.round(yOf(db, h)) + 0.5;
-    ctx.strokeStyle = db ? "#242a2f" : "#3b434a";
+    ctx.strokeStyle = db ? ink.line : ink.soft + "66";
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
     ctx.fillText(db > 0 ? `+${db}` : db, 4, y - 3);
   }
@@ -531,18 +578,18 @@ function drawCurve() {
     const y = yOf(bands.reduce((t, b) => t + response(b, f), 0), h);
     x ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
   }
-  ctx.strokeStyle = settings.eq.enabled ? "#6fd6b2" : "#66717a";
+  ctx.strokeStyle = settings.eq.enabled ? ink.voice : ink.soft + "99";
   ctx.lineWidth = 2;
   ctx.stroke();
 
   bands.forEach((b, i) => {
     ctx.beginPath();
     ctx.arc(xOf(b.freq, w), yOf(b.gainDb, h), i === band ? 9 : 7, 0, 7);
-    ctx.fillStyle = i === band ? "#e8ebed" : "#15181b";
+    ctx.fillStyle = i === band ? ink.text : ink.well;
     ctx.fill();
-    ctx.strokeStyle = settings.eq.enabled ? "#6fd6b2" : "#66717a";
+    ctx.strokeStyle = settings.eq.enabled ? ink.voice : ink.soft + "99";
     ctx.stroke();
-    ctx.fillStyle = i === band ? "#15181b" : "#e8ebed";
+    ctx.fillStyle = i === band ? ink.well : ink.text;
     ctx.textAlign = "center";
     ctx.fillText(i + 1, xOf(b.freq, w), yOf(b.gainDb, h) + 4);
     ctx.textAlign = "start";
@@ -746,6 +793,7 @@ function finishKey(key) {
     // One key does one thing: take it away from whatever used it before.
     const same = (k) => k && k.code === key.code && k.ctrl === key.ctrl && k.alt === key.alt && k.shift === key.shift;
     if (same(settings.muteKey)) settings.muteKey = null;
+    if (same(settings.stopKey)) settings.stopKey = null;
     if (same(settings.talkKey)) { settings.talkKey = null; settings.pushToTalk = false; }
     for (const s of settings.sounds) if (same(s.key)) s.key = null;
     settings.presetKeys = settings.presetKeys.filter((p) => !same(p.key));
@@ -794,10 +842,12 @@ function keySlot(slot, key, what, set) {
 let shownKeys = "";
 function renderKeys() {
   $("ptt").checked = settings.pushToTalk;
-  const now = JSON.stringify([settings.muteKey, settings.talkKey, settings.preset, settings.presetKeys]);
+  const now = JSON.stringify([settings.muteKey, settings.stopKey, settings.talkKey, settings.preset, settings.presetKeys]);
   if (choosing || now === shownKeys) return;
   shownKeys = now;
   keySlot($("muteKey"), settings.muteKey, "mute", (k) => { settings.muteKey = k; });
+  keySlot($("stopKey"), settings.stopKey, "stop all sounds", (k) => { settings.stopKey = k; });
+  setText($("stopSounds"), "Stop all" + (settings.stopKey ? ` (${settings.stopKey.label})` : ""));
   keySlot($("talkKey"), settings.talkKey, "talk", (k) => { settings.talkKey = k; if (!k) settings.pushToTalk = false; });
   const name = settings.preset;
   $("presetKey").hidden = !name;
@@ -814,6 +864,35 @@ $("ptt").onchange = () => {
     chooseKey($("talkKey").firstElementChild, (k) => { settings.talkKey = k; settings.pushToTalk = true; });
   } else change("pushToTalk", $("ptt").checked);
 };
+
+// ---------------------------------------------------------------- backup
+
+const count = (n, what) => `${n || "no"} ${what}${n === 1 ? "" : "s"}`;
+async function backup(work) {
+  const say = (text, bad = false) => { $("backupText").textContent = text; $("backupText").classList.toggle("bad", bad); };
+  $("saveBackup").disabled = $("pickBackup").disabled = true;
+  try { await work(say); } catch (e) { say(String(e), true); }
+  $("saveBackup").disabled = $("pickBackup").disabled = false;
+}
+$("saveBackup").onclick = () => backup(async (say) => {
+  await push();
+  const b = await invoke("save_backup");
+  if (b) say(`Saved ${b.file} with ${count(b.sounds, "sound")}.` + (b.missing ? ` Left out ${count(b.missing, "sound")} whose file is gone.` : ""));
+});
+$("pickBackup").onclick = () => backup(async (say) => {
+  const b = await invoke("pick_backup");
+  if (!b) return;
+  const made = new Date(b.made * 1000).toLocaleString([], { dateStyle: "long", timeStyle: "short" });
+  $("restoreAbout").textContent = `${b.file}, saved on ${made}, with ${count(b.sounds, "sound")} and ${count(b.presets, "preset")} of your own.`;
+  const box = $("restoreDialog");
+  box.returnValue = "";
+  box.showModal();
+  await new Promise((done) => { box.onclose = done; });
+  if (box.returnValue !== "restore") return;
+  say("Restoring…");
+  await invoke("restore_backup");
+  say(`Restored ${b.file}.`);
+});
 $("startup").onchange = async () => {
   $("startupText").classList.remove("bad");
   try { await invoke("set_startup", { on: $("startup").checked }); }
@@ -1011,7 +1090,7 @@ function drawTrim() {
   const top = Math.max(.05, ...shape), step = w / shape.length;
   shape.forEach((v, i) => {
     const at = view[0] + ((i + .5) / shape.length) * (view[1] - view[0]), tall = Math.max(2, (v / top) * (h - 14));
-    pen.fillStyle = at >= from && at <= to ? "#6fd6b2" : "#3a444b";
+    pen.fillStyle = at >= from && at <= to ? ink.voice : ink.soft + "55";
     pen.fillRect(i * step, (h - tall) / 2, Math.max(1, step - 1), tall);
   });
   for (const [el, n, low, high] of [[$("trimStart"), from, 0, to - SHORTEST], [$("trimEnd"), to, from + SHORTEST, length]]) {
@@ -1280,7 +1359,7 @@ function drawSign() {
   const dpr = window.devicePixelRatio || 1, step = signW / columns.length, thick = step * .66, mid = signH / 2;
   pen.setTransform(dpr, 0, 0, dpr, 0, 0);
   pen.clearRect(0, 0, signW, signH);
-  pen.fillStyle = "#f0705f";
+  pen.fillStyle = ink.hot;
   pen.beginPath();
   columns.forEach(({ parts, wave }, c) => {
     const t = clamp(formed * 1.7 - (c / columns.length) * .7, 0, 1), ease = 1 - (1 - t) ** 4;
@@ -1336,6 +1415,7 @@ function litNow() {
   return v.length < 4 ? spot(tabs[shownTab]) : [v[3], lit.offsetWidth - v[1] - v[3]];
 }
 function openPage(to) {
+  if (to === 4) openPart(0);
   if (to === shownTab) return;
   const from = shownTab, dir = Math.sign(to - from), tab = tabs[to], page = pageOf(tab);
   const [x0, w0] = from < 0 ? [0, 0] : litNow();
@@ -1368,8 +1448,12 @@ function openPage(to) {
     e.querySelector("path").animate([{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }], { duration: 520, easing: "ease-out" });
     if (page.id === "pageSettings") e.querySelector("svg").animate([{ rotate: "-90deg" }, { rotate: "0deg" }], { duration: 620, easing: "cubic-bezier(.2,.9,.3,1)" });
   }
-  const cards = [...page.children].flatMap((c) => c.matches(".two, .path") ? [...c.children] : [c]);
-  cards.forEach((c, i) => c.animate([{ opacity: 0, translate: `${dir * 34}px 10px`, scale: .985 }, { opacity: 1, translate: "0 0", scale: 1 }],
+  slideIn(page, dir);
+}
+function slideIn(page, dir) {
+  if (calm) return;
+  const inside = (c) => c.matches(".two, .path, .page:not([hidden]), #themes") ? [...c.children].flatMap(inside) : [c];
+  [...page.children].flatMap(inside).forEach((c, i) => c.animate([{ opacity: 0, translate: `${dir * 34}px 10px`, scale: .985 }, { opacity: 1, translate: "0 0", scale: 1 }],
     { duration: 380, delay: Math.min(i, 7) * 38, easing: "cubic-bezier(.16,1,.3,1)", fill: "backwards" }));
 }
 tabs.forEach((t, i) => {
@@ -1381,6 +1465,21 @@ tabs.forEach((t, i) => {
     const n = (next + tabs.length) % tabs.length;
     openPage(n); tabs[n].focus();
   };
+});
+// The two parts of the settings.
+const parts = [...$("parts").children];
+function openPart(to) {
+  if (parts[to].getAttribute("aria-selected") === "true") return;
+  parts.forEach((p, i) => {
+    p.setAttribute("aria-selected", i === to);
+    p.tabIndex = i === to ? 0 : -1;
+    pageOf(p).hidden = i !== to;
+  });
+  slideIn(pageOf(parts[to]), to ? 1 : -1);
+}
+parts.forEach((p, i) => {
+  p.onclick = () => openPart(i);
+  p.onkeydown = (e) => { if (/^Arrow(Left|Right)$/.test(e.key)) { e.preventDefault(); openPart(1 - i); parts[1 - i].focus(); } };
 });
 new ResizeObserver(() => { if (shownTab >= 0) lit.style.clipPath = cutTo(...spot(tabs[shownTab])); }).observe($("tabs"));
 $("changeVoice").onclick = () => { openPage(1); tabs[1].focus(); };

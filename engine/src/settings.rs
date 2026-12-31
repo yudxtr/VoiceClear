@@ -9,6 +9,8 @@ pub struct Settings {
     pub push_to_talk: bool,
     pub mute_key: Option<Key>,
     pub talk_key: Option<Key>,
+    /// Stops all soundboard sounds.
+    pub stop_key: Option<Key>,
     /// Play soundboard sounds in the user's headphones too.
     pub hear_sounds: bool,
     pub sounds_volume_db: f32,
@@ -23,6 +25,8 @@ pub struct Settings {
     pub before_app: Option<BeforeApp>,
     pub indicator: Indicator,
     pub check_updates: bool,
+    /// Colours of the window.
+    pub theme: String,
     /// Opens the window when Windows starts the app, instead of staying in the tray.
     pub show_at_startup: bool,
     pub echo: Echo,
@@ -51,6 +55,7 @@ impl Default for Settings {
             push_to_talk: false,
             mute_key: None,
             talk_key: None,
+            stop_key: None,
             hear_sounds: true,
             sounds_volume_db: 0.0,
             sounds: Vec::new(),
@@ -61,6 +66,7 @@ impl Default for Settings {
             before_app: None,
             indicator: Indicator::default(),
             check_updates: true,
+            theme: "studio".into(),
             show_at_startup: true,
             echo: Echo::default(),
             auto_volume: false,

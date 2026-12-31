@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VoiceClear</title>
 <link rel="stylesheet" href="style.css">
+<script src="theme.js"></script>
 </head>
 <body>
 <header>
@@ -209,6 +210,11 @@
   </div>
 
   <div class="page" id="pageSettings" role="tabpanel" aria-labelledby="tabSettings" hidden>
+    <div class="segments" id="parts" role="tablist" aria-label="Settings">
+      <button role="tab" id="partGeneral" aria-controls="setGeneral" aria-selected="true">General</button>
+      <button role="tab" id="partThemes" aria-controls="setThemes" aria-selected="false" tabindex="-1">Themes</button>
+    </div>
+    <div class="page" id="setGeneral" role="tabpanel" aria-labelledby="partGeneral">
     <section class="notice good info" aria-labelledby="useTitle">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v5M12 7.6v.1"/></svg>
       <div>
@@ -237,6 +243,7 @@
         <section class="card" aria-labelledby="keysTitle">
           <h2 id="keysTitle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v10H3zM7 11h.1M12 11h.1M17 11h.1M8 14h8"/></svg>Hotkeys</h2>
           <div class="row"><span>Mute</span><span class="keySlot" id="muteKey"></span></div>
+          <div class="row"><span>Stop all sounds</span><span class="keySlot" id="stopKey"></span></div>
           <div class="row"><span>Talk key</span><span class="keySlot" id="talkKey"></span></div>
           <div class="row"><label for="ptt">Push to talk</label>
             <label class="switch"><input type="checkbox" id="ptt"><span></span></label></div>
@@ -265,7 +272,16 @@
           <label class="check" id="showAtStartup"><input type="checkbox" data-path="showAtStartup"> Open the window too</label>
           <p class="hint" id="startupText">Without the window, it waits in the tray near the clock.</p>
         </section>
+        <section class="card" aria-labelledby="backupTitle">
+          <h2 id="backupTitle"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v4H4zM6 9v10h12V9M10 13h4"/></svg>Backup</h2>
+          <p class="hint" id="backupText" role="status">Saves your settings, presets, hotkeys, sounds and theme in one file.</p>
+          <div class="chips"><button id="saveBackup">Save a backup…</button><button id="pickBackup" class="quiet">Restore…</button></div>
+        </section>
       </div>
+    </div>
+    </div>
+    <div class="page" id="setThemes" role="tabpanel" aria-labelledby="partThemes" hidden>
+      <div id="themes" role="radiogroup" aria-label="Theme"></div>
     </div>
     <section class="signature" aria-label="Made by">
       <p>Crafted by</p>
@@ -294,11 +310,19 @@
     <div class="row"><button value="cancel" class="quiet" formnovalidate>Cancel</button><button value="save">Save preset</button></div>
   </form>
 </dialog>
-<dialog id="restartDialog" aria-labelledby="restartTitle">
+<dialog id="restartDialog" class="ask" aria-labelledby="restartTitle">
   <form method="dialog">
     <h2 id="restartTitle">Restart your PC now?</h2>
     <p>Save your work in other apps first. VoiceClear opens again after the restart and checks the cable.</p>
     <div class="row"><button value="cancel" class="quiet">Not now</button><button value="restart" class="main">Restart now</button></div>
+  </form>
+</dialog>
+<dialog id="restoreDialog" class="ask" aria-labelledby="restoreTitle">
+  <form method="dialog">
+    <h2 id="restoreTitle">Restore this backup?</h2>
+    <p id="restoreAbout"></p>
+    <p>It replaces your settings and hotkeys. Your microphone and output stay as they are, and so do sounds and presets that are not in the backup.</p>
+    <div class="row"><button value="cancel" class="quiet">Cancel</button><button value="restore" class="main">Restore</button></div>
   </form>
 </dialog>
 <dialog id="trimDialog" aria-labelledby="trimTitle">
