@@ -458,8 +458,8 @@ $("restartDialog").onclose = async () => {
   try { await invoke("restart_pc"); } catch (e) { restartError = `${e}`; renderCable(); }
 };
 $("checkShort").onclick = checkCable;
-$("cableDetails").onclick = () => { cableOpen = true; renderCable(); $("cableHide").focus(); };
-$("cableHide").onclick = () => { cableOpen = false; renderCable(); $("cableDetails").focus(); };
+$("cableDetails").onclick = () => { cableOpen = true; renderCable(); renderLinks(); $("cableHide").focus(); };
+$("cableHide").onclick = () => { cableOpen = false; renderCable(); renderLinks(); $("cableDetails").focus(); };
 $("cableSite").onclick = () => invoke("open_help", { page: "cable" }).catch(console.error);
 
 // ---------------------------------------------------------------- equalizer
@@ -844,6 +844,14 @@ function drawSounds() {
       try { await invoke("toggle_sound", { id: s.id }); } catch (e) { boardError = String(e); }
       renderBoard();
     };
+    const trim = document.createElement("button");
+    const trimmed = s.start > 0 || s.end !== null;
+    trim.className = "quiet trim"; trim.dataset.trim = s.id;
+    trim.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 8.5L20 19M8.5 15.5L20 5M6 9.2a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 20.8a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/></svg>';
+    trim.classList.toggle("on", trimmed);
+    trim.title = trimmed ? "Trimmed. Click to change it" : "Trim";
+    trim.setAttribute("aria-label", `${trimmed ? "Change the trim of" : "Trim"} ${s.name}`);
+    trim.onclick = () => openTrim(s.id);
     const key = document.createElement("span");
     key.className = "keySlot";
     keySlot(key, s.key, s.name, (k) => { s.key = k; });
@@ -861,7 +869,7 @@ function drawSounds() {
       drawSounds(); push();
       try { await invoke("remove_sound", { id: s.id }); } catch (e) { console.error(e); }
     };
-    row.append(b, key, volume, x);
+    row.append(b, trim, key, volume, x);
     return row;
   }));
   renderBoard();
@@ -869,7 +877,7 @@ function drawSounds() {
 function renderBoard() {
   setText($("boardText"), boardError || (settings.sounds.length
     ? "Press a sound again to stop it. Sounds still play while your mic is muted."
-    : "Add MP3, WAV, OGG, FLAC or M4A files, or drop them here. They play into your virtual mic."));
+    : "Add MP3, WAV, OGG, FLAC or M4A files, drop them here, or paste a link. They play into your virtual mic."));
   $("boardText").classList.toggle("bad", !!boardError);
   const on = levels?.playing ?? [];
   $("stopSounds").hidden = !on.length;
@@ -893,6 +901,248 @@ async function addFiles(files) {
 $("addSound").onclick = () => $("soundFiles").click();
 $("soundFiles").onchange = async (e) => { await addFiles([...e.target.files]); e.target.value = ""; };
 $("stopSounds").onclick = () => invoke("stop_sounds");
+
+// ---------------------------------------------------------------- sounds from links
+
+/** What yt-dlp is doing, and what the last link came to: { text, bad }. */
+let links = null, linkResult = null, linkTimer = 0;
+
+function renderLinks() {
+  if (!links) return;
+  const adding = links.stage === "adding", installing = links.stage === "installing", ready = links.ytDlp && links.deno;
+  const percent = links.progress === null ? "" : ` ${Math.round(links.progress * 100)}%`;
+
+  $("addLink").disabled = links.stage !== "idle" || !links.ytDlp;
+  $("link").disabled = $("linkName").disabled = adding;
+  const text = adding ? (links.progress === null ? "Looking at the link…" : links.progress < 1 ? `Downloading…${percent}` : "Getting it ready to play…")
+    : installing ? `Installing yt-dlp…${percent}`
+    : !links.ytDlp ? "Adding from a link needs yt-dlp, a free download."
+    : linkResult?.text || (links.deno ? "" : "YouTube links also need Deno, a free download.");
+  setText($("linkText"), text);
+  $("linkText").classList.toggle("bad", !adding && !installing && links.ytDlp && !!linkResult?.bad);
+  $("linkStatus").hidden = !text;
+  $("linkSetup").hidden = installing || adding || ready;
+  setText($("linkSetup"), links.ytDlp ? "Set up Deno" : "Set up yt-dlp");
+  $("linkCancel").hidden = !adding;
+
+  // Like VB-CABLE, it only takes up room while there is something to do.
+  $("toolCard").hidden = ready && !installing && !links.installError && !cableOpen;
+  const [lamp, kind] = installing ? ["Installing", "warm"] : ready ? ["Installed", "good"] : links.ytDlp ? ["Deno is missing", "warm"] : ["Not installed", ""];
+  setText($("toolLamp"), lamp); $("toolLamp").className = `badge ${kind}`;
+  const size = !links.ytDlp && !links.deno ? "68 MB" : links.deno ? "24 MB" : "44 MB";
+  setText($("toolText"), installing ? `Downloading…${percent}` : links.installError ? `${links.installError}.`
+    : ready ? (links.ours ? "Adds soundboard sounds from links. If links stop working, update it: websites change often." : "Adds soundboard sounds from links. VoiceClear uses the copy that is already on your PC.")
+    : links.ytDlp ? `yt-dlp is on your PC. For YouTube it also needs Deno, which is free (${size}).`
+    : `Adds soundboard sounds from links, for example from YouTube. Downloads yt-dlp${links.deno ? "" : " and Deno, which it needs for YouTube,"} from their official pages (${size}). Both are free and open source.`.replace("Both are", links.deno ? "It is" : "Both are"));
+  $("toolText").classList.toggle("bad", !installing && !!links.installError);
+  $("toolBar").hidden = !installing;
+  $("toolBar").firstElementChild.style.transform = `scaleX(${links.progress ?? 0})`;
+  $("toolInstall").disabled = links.stage !== "idle";
+  $("toolInstall").hidden = ready && !links.ours;
+  $("toolInstall").classList.toggle("quiet", ready);
+  setText($("toolInstall"), installing ? "Installing…" : links.installError ? "Try again" : ready ? "Update" : links.ytDlp ? "Install Deno" : "Install");
+}
+async function refreshLinks() {
+  try { links = await invoke("get_links"); renderLinks(); } catch (e) { console.error(e); }
+}
+$("linkForm").onsubmit = async (e) => {
+  e.preventDefault();
+  if ($("addLink").disabled) return;
+  clearTimeout(linkTimer);
+  linkResult = null;
+  if (!$("link").value.trim()) { $("link").focus(); return; }
+  try {
+    const s = await invoke("add_link", { link: $("link").value, name: $("linkName").value });
+    // The app has put it on the soundboard already. This is for a change made here at the same moment.
+    if (!settings.sounds.some((o) => o.id === s.id)) { settings.sounds.push(s); drawSounds(); push(); }
+    $("link").value = $("linkName").value = "";
+    linkResult = { text: `Added “${s.name}”.` };
+    linkTimer = setTimeout(() => { linkResult = null; renderLinks(); }, 6000);
+    await refreshLinks();
+    $("link").focus({ preventScroll: true });
+    // Not over another page or window that the user went to meanwhile.
+    if (!$("pageSoundboard").hidden && !document.querySelector("dialog[open]")) await openTrim(s.id);
+    return;
+  } catch (e) { linkResult = e ? { text: `${e}.`, bad: true } : null; }
+  await refreshLinks();
+  $("link").focus({ preventScroll: true });
+};
+
+// ---------------------------------------------------------------- trimming a sound
+
+const RATE = 48000, SHORTEST = RATE / 10;
+/** The sound being trimmed. All places are in samples; `view` is the part that is drawn. */
+let trim = null;
+
+const clock = (n) => { const t = Math.round((n / RATE) * 10); return `${Math.floor(t / 600)}:${String(Math.floor(t / 10) % 60).padStart(2, "0")}.${t % 10}`; };
+/** Reads "1:23.4" or "83.4". */
+function readClock(text) {
+  const m = text.trim().replace(",", ".").match(/^(?:(\d+):)?(\d+(?:\.\d*)?)$/);
+  return m && !(m[1] && m[2] >= 60) ? Math.round(((+m[1] || 0) * 60 + +m[2]) * RATE) : null;
+}
+
+async function openTrim(id) {
+  const s = settings.sounds.find((o) => o.id === id);
+  if (!s) return;
+  let length;
+  try { [length] = await invoke("sound_shape", { id, from: 0, to: 0, count: 1 }); } catch (e) { boardError = `${e}.`; renderBoard(); return; }
+  const from = clamp(Math.round(s.start * RATE), 0, length), to = s.end === null ? length : clamp(Math.round(s.end * RATE), 0, length);
+  trim = { id, length, from, to: to - from < 480 ? length : to, view: [0, length], shape: [], stop: null };
+  setText($("trimTitle"), `Trim “${s.name}”`);
+  $("trimDialog").showModal();
+  $("trimPlay").focus();
+  await zoomTrim(0, length);
+}
+async function zoomTrim(from, to) {
+  const t = trim;
+  t.view = [from, to];
+  drawTrim();
+  const [, shape] = await invoke("sound_shape", { id: t.id, from, to, count: Math.max(1, Math.floor($("trimCanvas").clientWidth / 3)) });
+  if (trim !== t || t.view[0] !== from || t.view[1] !== to) return;
+  t.shape = shape;
+  drawTrim();
+}
+const trimAt = (n) => (n - trim.view[0]) / (trim.view[1] - trim.view[0]);
+function drawTrim() {
+  const { from, to, length, view, shape } = trim;
+  const c = $("trimCanvas"), dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight, pen = c.getContext("2d");
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  pen.scale(dpr, dpr);
+  const top = Math.max(.05, ...shape), step = w / shape.length;
+  shape.forEach((v, i) => {
+    const at = view[0] + ((i + .5) / shape.length) * (view[1] - view[0]), tall = Math.max(2, (v / top) * (h - 14));
+    pen.fillStyle = at >= from && at <= to ? "#6fd6b2" : "#3a444b";
+    pen.fillRect(i * step, (h - tall) / 2, Math.max(1, step - 1), tall);
+  });
+  for (const [el, n, low, high] of [[$("trimStart"), from, 0, to - SHORTEST], [$("trimEnd"), to, from + SHORTEST, length]]) {
+    const x = trimAt(n);
+    // While zoomed in, a handle can lie outside of what is shown.
+    el.hidden = x < -.0001 || x > 1.0001;
+    el.style.left = `${100 * x}%`;
+    el.setAttribute("aria-valuemin", Math.round(low / RATE)); el.setAttribute("aria-valuemax", Math.round(high / RATE));
+    el.setAttribute("aria-valuenow", (n / RATE).toFixed(1)); el.setAttribute("aria-valuetext", clock(n));
+  }
+  if (document.activeElement !== $("trimFrom")) $("trimFrom").value = clock(from);
+  if (document.activeElement !== $("trimTo")) $("trimTo").value = clock(to);
+  setText($("trimLength"), `Plays ${clock(to - from)} of ${clock(length)}`);
+  const zoomed = view[0] > 0 || view[1] < length;
+  setText($("trimZoom"), zoomed ? "Zoom out" : "Zoom in");
+  $("trimZoom").disabled = !zoomed && to - from > length * .6;
+  $("trimAll").disabled = from === 0 && to === length;
+}
+/** Moves one end, and keeps at least a tenth of a second between them. */
+function moveTrim(end, n) {
+  stopTrim();
+  if (end) trim.to = Math.round(clamp(n, Math.min(trim.length, trim.from + SHORTEST), trim.length));
+  else trim.from = Math.round(clamp(n, 0, Math.max(0, trim.to - SHORTEST)));
+  drawTrim();
+}
+
+$("trimWave").onpointerdown = (e) => {
+  if (e.button) return;
+  e.preventDefault();
+  const box = $("trimCanvas").getBoundingClientRect();
+  const at = (x) => trim.view[0] + clamp((x - box.left) / box.width, 0, 1) * (trim.view[1] - trim.view[0]);
+  const n = at(e.clientX);
+  const end = e.target === $("trimEnd") || (e.target !== $("trimStart") && Math.abs(n - trim.to) < Math.abs(n - trim.from));
+  const handle = $(end ? "trimEnd" : "trimStart");
+  // Grabbed beside its middle, a handle must not jump.
+  const off = e.target === handle ? (end ? trim.to : trim.from) - n : 0;
+  if (!off) moveTrim(end, n);
+  handle.focus();
+  $("trimWave").setPointerCapture(e.pointerId);
+  $("trimWave").onpointermove = (m) => moveTrim(end, at(m.clientX) + off);
+  $("trimWave").onpointerup = $("trimWave").onpointercancel = () => { $("trimWave").onpointermove = null; };
+};
+for (const [id, end] of [["trimStart", 0], ["trimEnd", 1]]) $(id).onkeydown = (e) => {
+  const by = { ArrowLeft: -.1, ArrowDown: -.1, ArrowRight: .1, ArrowUp: .1, PageDown: -5, PageUp: 5 }[e.key];
+  const now = end ? trim.to : trim.from;
+  if (by) moveTrim(end, now + by * (e.shiftKey ? 10 : 1) * RATE);
+  else if (e.key === "Home") moveTrim(end, 0);
+  else if (e.key === "End") moveTrim(end, trim.length);
+  else return;
+  e.preventDefault();
+};
+for (const [id, end] of [["trimFrom", 0], ["trimTo", 1]]) {
+  $(id).onchange = () => {
+    const n = readClock($(id).value);
+    if (n !== null) {
+      // A start typed after the end is meant as a new place, so the other end makes room.
+      if (end ? n < trim.from + SHORTEST : n > trim.to - SHORTEST) end ? trim.from = 0 : trim.to = trim.length;
+      moveTrim(end, n);
+    }
+    $(id).value = clock(end ? trim.to : trim.from);
+  };
+  $(id).onkeydown = (e) => { if (e.key === "Enter") $(id).onchange(); };
+}
+$("trimZoom").onclick = () => {
+  const { from, to, length, view } = trim, room = Math.max(RATE / 2, (to - from) * .25);
+  if (view[0] > 0 || view[1] < length) zoomTrim(0, length).catch(console.error);
+  else zoomTrim(Math.max(0, Math.round(from - room)), Math.min(length, Math.round(to + room))).catch(console.error);
+};
+$("trimAll").onclick = () => { stopTrim(); trim.from = 0; trim.to = trim.length; $("trimPlay").focus(); zoomTrim(0, trim.length).catch(console.error); };
+
+function stopTrim() { trim?.stop?.(); }
+/** Plays the chosen part here in the window, not into the virtual mic. Only a few seconds are loaded at a time. */
+async function playTrim() {
+  const t = trim, { from, to } = t, sound = settings.sounds.find((o) => o.id === t.id);
+  const audio = new AudioContext({ sampleRate: RATE }), gain = audio.createGain();
+  gain.gain.value = Math.min(1.5, 10 ** (((sound?.volumeDb ?? 0) + settings.soundsVolumeDb) / 20));
+  gain.connect(audio.destination);
+  let on = true, frame = 0;
+  t.stop = () => {
+    if (!on) return;
+    on = false; t.stop = null;
+    cancelAnimationFrame(frame);
+    audio.close();
+    $("trimHead").hidden = true;
+    setText($("trimPlay"), "Play");
+  };
+  setText($("trimPlay"), "Stop");
+  try {
+    let at = 0, began = 0;
+    const head = () => {
+      if (!on) return;
+      const x = trimAt(from + (audio.currentTime - began) * RATE);
+      $("trimHead").hidden = !began || x < 0 || x > 1;
+      $("trimHead").style.left = `${100 * x}%`;
+      frame = requestAnimationFrame(head);
+    };
+    for (let n = from; n < to && on; n += 5 * RATE) {
+      const part = new Int16Array(await invoke("sound_part", { id: t.id, from: n, to: Math.min(to, n + 5 * RATE) }));
+      if (!on) return;
+      const buffer = audio.createBuffer(1, part.length, RATE), data = buffer.getChannelData(0);
+      for (let i = 0; i < part.length; i++) data[i] = part[i] / 32768;
+      const source = audio.createBufferSource();
+      source.buffer = buffer; source.connect(gain);
+      if (!began) { began = at = audio.currentTime + .05; head(); }
+      source.start(at);
+      at += buffer.duration;
+      while (on && audio.currentTime < at - (n + 5 * RATE < to ? 2.5 : 0)) await new Promise((r) => setTimeout(r, 40));
+    }
+  } catch (e) { console.error(e); }
+  if (on) t.stop();
+}
+$("trimPlay").onclick = () => (trim.stop ? stopTrim() : playTrim());
+$("trimCancel").onclick = () => $("trimDialog").close();
+$("trimDialog").onclose = () => {
+  const id = trim?.id;
+  stopTrim(); trim = null;
+  $("sounds").querySelector(`[data-trim="${id}"]`)?.focus({ preventScroll: true });
+};
+$("trimSave").onclick = () => {
+  const s = settings.sounds.find((o) => o.id === trim.id);
+  if (s) {
+    s.start = trim.from / RATE;
+    s.end = trim.to < trim.length ? trim.to / RATE : null;
+    push(); drawSounds();
+  }
+  $("trimDialog").close();
+};
+new ResizeObserver(() => trim && zoomTrim(...trim.view).catch(console.error)).observe($("trimWave"));
+$("linkCancel").onclick = () => invoke("cancel_link").catch(console.error);
+$("linkSetup").onclick = () => { openPage(4); $("toolCard").scrollIntoView({ block: "center" }); $("toolInstall").focus({ preventScroll: true }); };
+$("toolInstall").onclick = () => invoke("install_links").catch(console.error);
 // Without this, dropping a file beside the cards would open it in place of the app.
 const DROPS = [["board", addFiles], ["presetCard", importPresets]];
 const showDrop = (over) => DROPS.forEach(([id]) => $(id).classList.toggle("drop", $(id).contains(over)));
@@ -1190,10 +1440,12 @@ if (!calm) $("dock").animate([{ translate: "-50% 90px", opacity: 0 }, { translat
 
   // Asking for it, instead of using the message, makes sure a restart is only acted on once.
   await listen("cable", (e) => e.payload.afterRestart ? refreshCable() : showCable(e.payload));
+  await listen("links", (e) => { links = e.payload; renderLinks(); });
+  await refreshLinks();
   await listen("update", (e) => renderUpdate(e.payload));
   await invoke("get_update");
   await refreshCable();
-  window.addEventListener("focus", refreshDevices);
+  window.addEventListener("focus", () => { refreshDevices(); refreshLinks(); });
   setInterval(() => { if (!document.hidden) refreshDevices(); }, 4000);
   tick();
 })();

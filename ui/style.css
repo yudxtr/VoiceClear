@@ -88,8 +88,28 @@ button.main:hover:enabled { background: #86e2c2; }
 .chips button[aria-pressed=true] { background: var(--voice); border-color: var(--voice); color: var(--voice-ink); font-weight: 600; }
 #record.on { background: var(--hot); border-color: var(--hot); color: #2a0b07; font-weight: 600; }
 #board.drop { border-color: var(--voice); }
+#linkForm { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 210px) auto; gap: 8px; }
+#linkForm input { min-width: 0; }
+#linkStatus { min-height: 28px; }
+#linkStatus p { flex: 1; min-width: 0; }
+#linkStatus button { padding: 4px 11px; font-size: 13px; }
 #sounds { display: grid; gap: 6px; }
-.sound { display: grid; grid-template-columns: minmax(0, 1fr) 128px 110px auto; align-items: center; gap: 10px; }
+.sound { display: grid; grid-template-columns: minmax(0, 1fr) auto 128px 110px auto; align-items: center; gap: 10px; }
+.sound .trim { display: grid; padding: 7px 9px; }
+.sound .trim svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.sound .trim.on { color: var(--voice); }
+#trimDialog { width: min(760px, calc(100vw - 40px)); }
+#trimDialog[open] { display: grid; gap: 14px; }
+#trimDialog h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#trimWave { position: relative; height: 130px; margin: 0 8px; touch-action: none; cursor: pointer; }
+#trimCanvas { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--well); border-radius: 0; }
+#trimWave .handle { position: absolute; top: -4px; bottom: -4px; width: 16px; padding: 0; margin-left: -8px; border: 0; border-radius: 8px; background: none; cursor: ew-resize; }
+#trimWave .handle::before { content: ""; position: absolute; inset: 0 6px; border-radius: 3px; background: #fff; }
+#trimWave .handle::after { content: ""; position: absolute; left: 1px; right: 1px; top: 50%; height: 30px; margin-top: -15px; border-radius: 6px; background: #fff; }
+#trimHead { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--warm); pointer-events: none; }
+#trimDialog label { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 13px; color: var(--soft); }
+#trimDialog input { width: 86px; font-variant-numeric: tabular-nums; }
+#trimLength { flex: 1; font-variant-numeric: tabular-nums; }
 .sound > button:first-child { text-align: left; overflow: hidden; text-overflow: ellipsis; }
 .sound > button[aria-pressed=true] { background: var(--voice); border-color: var(--voice); color: var(--voice-ink); }
 #appVoices { display: grid; gap: 6px; }
@@ -118,7 +138,7 @@ header {
 #status.error i { background: var(--hot); }
 #status.waiting i { background: var(--warm); }
 
-button, select, input[type=number], #presetName {
+button, select, input[type=number], input[type=text], #presetName {
   font: inherit; color: var(--text); background: var(--well);
   border: 1px solid var(--line); border-radius: 10px; padding: 7px 12px;
 }

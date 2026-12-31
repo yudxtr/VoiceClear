@@ -153,3 +153,41 @@ fn push_to_talk_silences_the_voice_but_not_sounds() {
     assert!(level(false, 0.0) < 1e-6);
     assert!((level(false, 0.2) - 0.2).abs() < 0.01);
 }
+
+#[test]
+fn a_trimmed_sound_plays_only_that_part() {
+    let dir = std::env::temp_dir().join(format!("voiceclear-trim-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("ramp.wav");
+    let spec = hound::WavSpec { channels: 1, sample_rate: 48000, bits_per_sample: 16, sample_format: hound::SampleFormat::Int };
+    let mut w = hound::WavWriter::create(&file, spec).unwrap();
+    // Three seconds: quiet, loud, quiet.
+    for i in 0..144_000 {
+        let loud = if (48_000..96_000).contains(&i) { 8000.0 } else { 800.0 };
+        w.write_sample((loud * (i as f32 * 0.05).sin()) as i16).unwrap();
+    }
+    w.finalize().unwrap();
+
+    let all = sounds::open(&file).unwrap();
+    assert_eq!(sounds::length(&file).unwrap(), all.len());
+    assert_eq!(sounds::open_part(&file, 0.0, None).unwrap(), all);
+
+    let part = sounds::open_part(&file, 1.0, Some(1.5)).unwrap();
+    assert_eq!(part.len(), 24_000);
+    assert_eq!(part[240..23_760], all[48_240..71_760], "the middle is untouched");
+    assert_eq!((part[0], part[23_999]), (0, 0), "the edges are silent");
+
+    // Past the end, the wrong way round or nonsense: never silence, never a crash.
+    assert_eq!(sounds::open_part(&file, 2.0, Some(99.0)).unwrap().len(), all.len() - 96_000);
+    for (a, b) in [(50.0, None), (2.0, Some(1.0)), (f32::NAN, Some(f32::NAN)), (1.0, Some(1.0))] {
+        assert_eq!(sounds::open_part(&file, a, b).unwrap(), all, "{a} to {b:?}");
+    }
+
+    assert_eq!(sounds::shape(&file, 0, usize::MAX, 30).unwrap(), sounds::shape(&file, 0, all.len(), 30).unwrap());
+    assert!(sounds::shape(&file, 48_000, 96_000, 10).unwrap().iter().all(|v| *v > 0.1));
+    assert!(sounds::shape(&file, 999_999, 5, 10).unwrap().is_empty());
+    let shape = sounds::shape(&file, 0, all.len(), 30).unwrap();
+    assert_eq!(shape.len(), 30);
+    assert!(shape[15] > 8.0 * shape[5] && shape[15] > 8.0 * shape[25], "{shape:?}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

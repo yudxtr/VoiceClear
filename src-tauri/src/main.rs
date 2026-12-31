@@ -2,6 +2,7 @@
 
 mod cable;
 mod indicator;
+mod link;
 mod listeners;
 mod share;
 mod startup;
@@ -14,7 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use tauri::ipc::{InvokeBody, Request};
+use tauri::ipc::{InvokeBody, Request, Response};
 use indicator::Sign;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, RunEvent, State};
 use tauri::{WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
@@ -208,7 +209,31 @@ fn remove_sound(app: State<App>, id: &str) -> Result<(), String> {
 fn play_or_stop(app: &AppHandle, id: &str) -> Result<(), String> {
     let state = app.state::<App>();
     let file = state.sound_file(id)?;
-    state.engine.toggle_sound(id, || sounds::open(&file)).map_err(text)
+    let part = state.engine.settings().sounds.iter().find(|s| s.id == id).map(|s| (s.start, s.end));
+    let (start, end) = part.unwrap_or_default();
+    state.engine.toggle_sound(id, || sounds::open_part(&file, start, end)).map_err(text)
+}
+
+/// The length of a sound in samples, and the shape of a part of it, for the trim window.
+#[tauri::command]
+async fn sound_shape(app: AppHandle, id: String, from: usize, to: Option<usize>, count: usize) -> Result<(usize, Vec<f32>), String> {
+    let file = app.state::<App>().sound_file(&id)?;
+    let read = move || Ok((sounds::length(&file)?, sounds::shape(&file, from, to.unwrap_or(usize::MAX), count)?));
+    tauri::async_runtime::spawn_blocking(read)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(text)
+}
+
+/// Some of a sound's samples, 48 kHz mono, 16-bit. The trim window plays them itself, so that
+/// people in a call do not hear it.
+#[tauri::command]
+async fn sound_part(app: AppHandle, id: String, from: usize, to: usize) -> Result<Response, String> {
+    let file = app.state::<App>().sound_file(&id)?;
+    let to = to.min(from.saturating_add(10 * voiceclear_engine::SAMPLE_RATE));
+    let part = tauri::async_runtime::spawn_blocking(move || sounds::read(&file, from, to)).await;
+    let part = part.map_err(|e| e.to_string())?.map_err(text)?;
+    Ok(Response::new(part.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()))
 }
 
 #[tauri::command]
@@ -426,6 +451,7 @@ fn main() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(update::Updates::default())
         .manage(cable::Cable::default())
+        .manage(link::Links::default())
         .setup(|app| {
             let file = app.path().app_config_dir()?.join("settings.json");
             let first_run = !file.exists();
@@ -494,7 +520,13 @@ fn main() {
             stop_preview,
             tune_voice,
             add_sound,
+            link::add_link,
+            link::cancel_link,
+            link::get_links,
+            link::install_links,
             remove_sound,
+            sound_shape,
+            sound_part,
             toggle_sound,
             stop_sounds,
             choosing_key,

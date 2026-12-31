@@ -391,4 +391,7 @@ pub struct Sound {
     pub name: String,
     pub volume_db: f32,
     pub key: Option<Key>,
+    /// The part to play, in seconds. The file keeps the whole sound, so this can be changed later.
+    pub start: f32,
+    pub end: Option<f32>,
 }

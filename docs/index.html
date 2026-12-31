@@ -226,7 +226,7 @@ main { overflow-x: clip; }
     <div>
       <p class="lede">Join your meetings, calls and games freely. VoiceClear cleans your mic with AI, shapes your voice, and works as a virtual mic in Zoom, Teams, Discord, OBS or any other app.</p>
       <a class="button" data-download href="https://github.com/yudxtr/VoiceClear/releases/latest">Download for Windows</a>
-      <small><span id="version">Version 1.4.0, 15 MB.</span> Free and open source.</small>
+      <small><span id="version">Version 1.5.0, 15 MB.</span> Free and open source.</small>
     </div>
   </div>
 
@@ -278,7 +278,7 @@ main { overflow-x: clip; }
   <section class="wrap">
     <div class="intro">
       <h2>One key away, even inside a game</h2>
-      <p>Drop in MP3, WAV, OGG, FLAC or M4A files and play them into your mic. Give keys to your sounds, your presets, mute and push-to-talk. One press turns you into a monster, and the next turns you back. A small sign on the screen shows when you are muted.</p>
+      <p>Drop in MP3, WAV, OGG, FLAC or M4A files, or paste a link from YouTube, trim them to the best part and play them into your mic. Give keys to your sounds, your presets, mute and push-to-talk. One press turns you into a monster, and the next turns you back. A small sign on the screen shows when you are muted.</p>
     </div>
     <div class="pairShots">
       <figure class="panel"><img src="media/soundboard.png" width="1520" height="643" loading="lazy" alt="Soundboard with four sounds, each with its own hotkey and volume"></figure>
@@ -347,13 +347,13 @@ main { overflow-x: clip; }
   <!-- The script below replaces this with the newest GitHub release. What is written here only shows if GitHub cannot be reached. -->
   <section class="wrap split" id="new">
     <div class="intro">
-      <h2>What's new in <span id="newVersion">1.4.0</span></h2>
+      <h2>What's new in <span id="newVersion">1.5.0</span></h2>
       <p><span id="newDate"></span> <a id="newLink" href="https://github.com/yudxtr/VoiceClear/releases">See all versions</a></p>
     </div>
     <ul class="news" id="news">
-      <li>Give each app its own voice, for example Radio host in OBS and Podcast in Zoom. The voice changes when the app starts using a microphone, and goes back to yours when it stops</li>
-      <li>Save a recording of your cleaned voice as a sound file, with the filters you have on</li>
-      <li>Record clips of up to two minutes instead of 30 seconds</li>
+      <li>Add sounds to your soundboard from a link, for example from YouTube or YouTube Music, and give them a name</li>
+      <li>Trim any sound to the part you want, down to a tenth of a second, and change it later</li>
+      <li>Use whole songs: sounds can last up to 10 minutes instead of 2</li>
     </ul>
   </section>
 
@@ -370,6 +370,7 @@ main { overflow-x: clip; }
     <div class="intro"><h2>Questions</h2></div>
     <details><summary>Windows warns me about the setup file. Is that normal?</summary><p>Yes. The file is not code-signed, so Windows does not recognise who made it. The full source code is on GitHub, and each release lists a SHA-256 checksum so you can check your download.</p></details>
     <details><summary>I can't hear my PC after installing VB-CABLE</summary><p>Windows may have switched its sound output to the cable. Open Windows sound settings and set the output back to your headphones or speakers.</p></details>
+    <details><summary>How do I add a sound from YouTube?</summary><p>Open Soundboard and click Set up yt-dlp. VoiceClear gets this free program for you, or uses the copy you already have. Then paste a link, give it a name if you like, and trim it. If YouTube blocks the download and you use a VPN, turn it off and try again. Only add sounds you are allowed to use.</p></details>
     <details><summary>My hotkeys don't work in one game</summary><p>That game is probably running as administrator. Run VoiceClear as administrator too, and the hotkeys will work there.</p></details>
     <details><summary>How do I close it completely?</summary><p>Closing the window keeps your mic working from the system tray. To stop VoiceClear, right-click its tray icon and choose Quit.</p></details>
     <details><summary>Does it work on Mac or Linux?</summary><p>No, VoiceClear is for Windows only.</p></details>

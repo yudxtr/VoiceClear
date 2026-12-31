@@ -29,7 +29,9 @@ recording yourself.
 - **Filters**: 7-band equalizer, voice depth, compressor, de-esser, noise gate and low cut
 - **Voice effects**: lower or higher pitch, robot, walkie-talkie, hall, alien, child, monster,
   telephone and stadium
-- **Soundboard** for MP3, WAV, OGG, FLAC and M4A files
+- **Soundboard** for MP3, WAV, OGG, FLAC and M4A files, or for sounds from a link, with
+  [yt-dlp](https://github.com/yt-dlp/yt-dlp). Trim any sound to the
+  part you want
 - **Hotkeys** for mute, push-to-talk, each sound and each preset, which also work inside games
 - **Mute sign**: a small sign on the screen shows when you are muted
 - **Starts with Windows** with your last settings, with the window open or just in the tray
@@ -59,6 +61,9 @@ tray icon's menu.
 
 - If you cannot hear your PC after installing VB-CABLE, set Windows' sound output back to your
   headphones or speakers.
+- To add sounds from links, install yt-dlp under Settings, or let VoiceClear use the copy you already
+  have. Sounds can last up to 10 minutes. Only add what you are allowed to use. YouTube often
+  blocks downloads through a VPN.
 - Hotkeys do not work while a program running as administrator is in front, unless VoiceClear
   also runs as administrator.
 - People in a call can hear you while you record or tune. While a clip plays back, your live mic
@@ -120,6 +125,8 @@ cargo run --release -p voiceclear-engine --example fingerprint -- testdata/noisy
 - App framework: [Tauri](https://tauri.app) (MIT or Apache 2.0)
 - Sound file decoding: [Symphonia](https://github.com/pdeljanov/Symphonia) (MPL 2.0)
 - Virtual mic: [VB-CABLE](https://vb-audio.com/Cable/) by VB-Audio, donationware, not included here
+- Sounds from links: [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and
+  [Deno](https://deno.com) (MIT), not included here
 
 ## License
 

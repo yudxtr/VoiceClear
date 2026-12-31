@@ -1,6 +1,7 @@
 //! Loads soundboard files (MP3, WAV, OGG, FLAC, M4A).
 
 use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -14,13 +15,71 @@ use crate::resample::Resampler;
 use crate::SAMPLE_RATE;
 
 pub const EXTENSIONS: [&str; 6] = ["mp3", "wav", "ogg", "flac", "m4a", "aac"];
-const MAX_SECONDS: usize = 120;
+pub const MAX_SECONDS: usize = 600;
 
 /// Where the ready-to-play copy of a sound lives: 48 kHz mono, 16-bit, no header.
 pub fn ready_file(path: &Path) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(".pcm");
     name.into()
+}
+
+/// The samples from one time to another, in seconds, or to the end. Only that part is read, and its
+/// edges are softened so it does not click.
+pub fn open_part(path: &Path, start: f32, end: Option<f32>) -> Result<Vec<i16>> {
+    let all = length(path)?;
+    let at = |s: f32| ((s.max(0.0) as f64 * SAMPLE_RATE as f64).round() as usize).min(all);
+    let (from, to) = (at(start), end.map_or(all, at));
+    // A sound that was replaced by a shorter one could end up with nothing to play.
+    let (from, to) = if to < from + SAMPLE_RATE / 100 { (0, all) } else { (from, to) };
+    let mut x = read(path, from, to)?;
+    let len = x.len();
+    let fade = (SAMPLE_RATE / 200).min(len / 2);
+    for i in 0..fade {
+        let gain = i as f32 / fade as f32;
+        if from > 0 {
+            x[i] = (x[i] as f32 * gain) as i16;
+        }
+        if to < all {
+            x[len - 1 - i] = (x[len - 1 - i] as f32 * gain) as i16;
+        }
+    }
+    Ok(x)
+}
+
+/// How many samples a sound has. Makes the ready-to-play copy if there is none.
+pub fn length(path: &Path) -> Result<usize> {
+    let size = || std::fs::metadata(ready_file(path)).map_or(0, |m| m.len() as usize / 2);
+    if size() == 0 {
+        open(path)?;
+    }
+    let len = size();
+    if len == 0 {
+        bail!("The sound could not be stored. Check that your disk is not full");
+    }
+    Ok(len)
+}
+
+/// Reads some samples of the ready-to-play copy.
+pub fn read(path: &Path, from: usize, to: usize) -> Result<Vec<i16>> {
+    let mut file = File::open(ready_file(path))?;
+    file.seek(SeekFrom::Start(from as u64 * 2))?;
+    let mut bytes = Vec::with_capacity(to.saturating_sub(from) * 2);
+    file.take(to.saturating_sub(from) as u64 * 2).read_to_end(&mut bytes)?;
+    Ok(bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect())
+}
+
+/// The loudest sample, 0..=1, in each of `count` equal parts between two samples, to draw them.
+pub fn shape(path: &Path, from: usize, to: usize, count: usize) -> Result<Vec<f32>> {
+    let to = to.min(length(path)?);
+    let len = to.saturating_sub(from);
+    let count = count.clamp(1, 4000).min(len);
+    (0..count)
+        .map(|i| {
+            let part = read(path, from + i * len / count, from + (i + 1) * len / count)?;
+            Ok(part.iter().fold(0u16, |m, v| m.max(v.unsigned_abs())) as f32 / 32768.0)
+        })
+        .collect()
 }
 
 /// Reads a sound for playing. The first time, it is decoded and a ready-to-play copy is stored
@@ -111,7 +170,9 @@ fn level(x: &mut [f32]) {
     blocks.sort_by(f32::total_cmp);
     let loud = blocks[(blocks.len() - 1) * 9 / 10].sqrt();
     if loud > 1e-4 {
-        let gain = (0.14 / loud).min(4.0);
+        let peak = x.iter().filter(|v| v.is_finite()).fold(0.0f32, |m, v| m.max(v.abs()));
+        // Never so loud that the peaks are cut off.
+        let gain = (0.14 / loud).min(4.0).min(1.0 / peak);
         x.iter_mut().for_each(|v| *v = if v.is_finite() { *v * gain } else { 0.0 });
     }
 }
