@@ -120,13 +120,16 @@ To check that a change leaves the sound alone, compare the output of this comman
 cargo run --release -p voiceclear-engine --example fingerprint -- testdata/noisy_snr0.wav
 ```
 
+Every change is also [built and tested on GitHub](../../actions), from the code in this repository.
+
 ## Credits
 
 - Noise removal: [DeepFilterNet3](https://github.com/Rikorose/DeepFilterNet) by Hendrik Schröter
   (MIT or Apache 2.0)
 - App framework: [Tauri](https://tauri.app) (MIT or Apache 2.0)
 - Sound file decoding: [Symphonia](https://github.com/pdeljanov/Symphonia) (MPL 2.0)
-- Virtual mic: [VB-CABLE](https://vb-audio.com/Cable/) by VB-Audio, donationware, not included here
+- Virtual mic: [VB-CABLE](https://www.vb-cable.com) by VB-Audio, not included here. VB-CABLE is a
+  donationware, all participations are welcome
 - Sounds from links: [yt-dlp](https://github.com/yt-dlp/yt-dlp) (Unlicense) and
   [Deno](https://deno.com) (MIT), not included here
 
