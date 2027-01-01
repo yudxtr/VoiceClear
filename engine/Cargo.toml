@@ -1,6 +1,6 @@
 [package]
 name = "voiceclear-engine"
-version = "1.8.0"
+version = "1.8.1"
 edition = "2021"
 license = "MIT"
 description = "Real-time microphone clean-up: AI noise removal, voice filters and device routing"
